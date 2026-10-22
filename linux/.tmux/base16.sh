@@ -54,3 +54,9 @@ tm_battery="#[fg=$base0F,bg=$base00] ♥ $battery"
 tm_date="#[default,bg=$base00,fg=$base0C] %R"
 tm_host="#[fg=$base0E,bg=$base00] #h "
 set -g status-right "$tm_battery $tm_date $tm_host"
+
+# Only remap ANSI blue (4 / bright 12): the terminal's dark blue is unreadable
+# on a dark background. Amber chosen as a warm complement to the
+# terminal's own bright green.
+set-option -g pane-colours[4] "#FFAF5F"
+set-option -g pane-colours[12] "#FFAF5F"
