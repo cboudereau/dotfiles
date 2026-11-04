@@ -1,10 +1,10 @@
 rename-session docker
-set -F @wd "#{pane_current_path}"
+set-option -wF @dir "#{pane_current_path}"
 send-keys C-z '/usr/bin/btop' Enter
-split-window -v -c "#{@wd}"
-split-window -h -c "#{@wd}" -t 0 /usr/bin/docker stats
-resizep -x 80 -y 35 -t 0
-split-window -v -c "#{@wd}"
-split-window -v -c "#{@wd}"
+split-window -v -c "#{@dir}"
+split-window -h -c "#{@dir}" -t 0 /usr/bin/docker stats
+resizep -x 80 -y 24 -t 0
+split-window -v -c "#{@dir}"
+split-window -v -c "#{@dir}"
 select-pane -t 4
 display "Welcome on board clem!"

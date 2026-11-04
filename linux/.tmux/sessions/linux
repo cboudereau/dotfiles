@@ -1,5 +1,5 @@
 rename-session linux
-set -F @wd "#{pane_current_path}"
+set -wF @wd "#{pane_current_path}"
 split-window -v -c "#{@wd}" /usr/bin/btop
 resizep -x 80 -y 35 -t 1
 split-window -h -c "#{@wd}"

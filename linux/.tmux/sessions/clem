@@ -1,5 +1,5 @@
 rename-session clem
-set -F @wd "#{pane_current_path}"
+set -wF @wd "#{pane_current_path}"
 split-window -v -c "#{@wd}"
 split-window -v -c "#{@wd}"
 split-window -v -c "#{@wd}"
