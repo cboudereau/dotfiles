@@ -1,0 +1,8 @@
+[window]
+# Set opacity between 0.0 (clear) and 1.0 (opaque)
+opacity = 0.9
+
+# Removes window borders for a clean overlay look
+decorations = "None"
+
+# startup_mode = "Fullscreen"
