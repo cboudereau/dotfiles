@@ -15,3 +15,13 @@ alias dsp='docker system prune -a -f --volumes'
 alias k='kubectl'
 export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
 alias k9s='/snap/k9s/current/bin/k9s --readonly'
+
+# Start Windows Chrome with remote debugging for the Playwright MCP server (see ai/config/claude/README.md)
+chrome-debug() {
+  "/mnt/c/Program Files/Google/Chrome/Application/chrome.exe" \
+    --remote-debugging-port=9222 \
+    --user-data-dir="$(wslpath -w "$WINDOWS_HOME/.chrome-pw")" \
+    --disable-backgrounding-occluded-windows \
+    --disable-renderer-backgrounding \
+    --disable-background-timer-throttling >/dev/null 2>&1 &
+}
