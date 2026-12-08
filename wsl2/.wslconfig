@@ -1,4 +1,7 @@
 #https://learn.microsoft.com/en-us/windows/wsl/wsl-config#systemd-support
 
 [wsl2]
-guiApplications=false
+# WSLg must stay enabled: Claude Code voice mode records through its PulseAudio server (/mnt/wslg/PulseServer)
+guiApplications=true
+# localhost is shared both ways: WSL reaches Windows Chrome on localhost:9222 (Playwright MCP over CDP)
+networkingMode=mirrored

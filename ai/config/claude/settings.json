@@ -31,7 +31,12 @@
   },
   "outputStyle": "Concise",
   "effortLevel": "high",
+  "voice": {
+    "enabled": true,
+    "mode": "hold"
+  },
   "autoMemoryEnabled": false,
+  "theme": "dark",
   "editorMode": "vim",
   "preferredNotifChannel": "auto",
   "skipAutoPermissionPrompt": true,
@@ -58,10 +63,6 @@
         ]
       }
     ]
-  },
-  "voice": {
-    "enabled": true,
-    "mode": "hold"
   },
   "voiceEnabled": true
 }
