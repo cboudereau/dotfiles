@@ -52,7 +52,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash ~/.claude/hooks/tts.sh stop",
+            "command": "bash ~/.claude/hooks/tts.sh prompt",
             "timeout": 5
           }
         ]

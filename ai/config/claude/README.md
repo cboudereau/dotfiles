@@ -71,13 +71,15 @@ echo "Hello, the test is ready." | piper -m ~/.local/share/piper/en_GB-alba-medi
 
 `settings.json` registers two hooks:
 - `Stop`: `tts.sh speak` reads the final reply of the turn, the text after the last tool call. It drops code blocks, links, and markdown, picks French or UK English by counting stop words, and plays in the background so Claude does not wait.
-- `UserPromptSubmit`: `tts.sh stop` cuts the speech when you send a new prompt.
+- `UserPromptSubmit`: `tts.sh prompt` cuts the speech when you send a new prompt, and marks the turn to be read when the prompt contains `piper`.
 
-Turn it off and on at runtime, from any shell:
+Two modes, switched at runtime from any shell:
 ```bash
-tts-off
-tts-on
+tts-on    # automatic: reads every reply
+tts-off   # on demand: reads only the reply to a prompt containing "piper", e.g. "piper, summarise this"
 ```
+
+The keyword is matched as a whole word, in any case, anywhere in the prompt (typed or dictated). It reads that one reply; the next prompt cuts it. The hook tells Claude to ignore the keyword, but a prompt about Piper itself also triggers it: change the word with `CLAUDE_TTS_KEYWORD`.
 
 The hook stays silent when Piper, `ffplay`, or the voice is missing.
 
@@ -85,7 +87,8 @@ Settings, as environment variables (in `settings.json` `env` or the shell):
 
 | Variable | Effect |
 |---|---|
-| `CLAUDE_TTS=0` | Turns it off. At runtime: `tts-off`. |
+| `CLAUDE_TTS=0` | Turns it off entirely, keyword included. |
+| `CLAUDE_TTS_KEYWORD` | Word that asks for one reply to be read (default `piper`). |
 | `CLAUDE_TTS_LANG` | Forces `fr` or `en` instead of detecting it. |
 | `CLAUDE_TTS_VOICE_EN`, `CLAUDE_TTS_VOICE_FR` | Piper voice (default `en_GB-alba-medium`, `fr_FR-siwis-medium`). |
 | `CLAUDE_TTS_VOICES_DIR` | Voice folder (default `~/.local/share/piper`). |
