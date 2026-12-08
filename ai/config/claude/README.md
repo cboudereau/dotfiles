@@ -20,12 +20,35 @@ mkdir -p ~/.claude/hooks && cp ai/config/claude/hooks/tts.sh ~/.claude/hooks/
 /plugin install ni@itsaspacestation
 ```
 
-## text-to-speech
-Voice mode (`/voice`) is dictation only. [`hooks/tts.sh`](hooks/tts.sh) reads Claude's final reply aloud with [Piper](https://github.com/OHF-Voice/piper1-gpl) local neural voices. Nothing leaves the machine. Works on Linux and WSL2 (Ubuntu).
+## voice
+Two independent features, each with its own setup:
+
+| | Speech-to-text | Text-to-speech |
+|---|---|---|
+| Does | dictates the prompt | reads the reply aloud |
+| Provided by | Claude Code voice mode (`/voice`) | [`hooks/tts.sh`](hooks/tts.sh) |
+| Settings | `voice` in `settings.json` | `hooks` and `env` `CLAUDE_TTS_*` in `settings.json` |
+| Audio | microphone, sent to Anthropic for transcription | speakers, synthesised locally |
+
+Both run on Linux and WSL2 (Ubuntu). Audio goes through the desktop sound server: PipeWire or PulseAudio on Linux, WSLg on WSL2 (`guiApplications=true` in `.wslconfig`, the default; check `ls /mnt/wslg/PulseServer`).
+
+### speech-to-text (voice mode)
+Enabled in `settings.json` with `voice.mode: hold`: hold the key to talk, release to send the transcript to the prompt. Toggle it with `/voice`.
 
 | Dependency | Where | Used by | Install |
 |---|---|---|---|
-| Audio server | Linux: PipeWire or PulseAudio. WSL2: WSLg (`guiApplications=true` in `.wslconfig`, the default) | `ffplay` plays the speech | Linux: desktop default. WSL2: included |
+| SoX with PulseAudio format | Linux, WSL | `rec` records the microphone | `sudo apt install -y sox libsox-fmt-pulse` |
+
+Check that the microphone records, then plays back:
+```bash
+rec -c 1 /tmp/mic.wav trim 0 3 && play /tmp/mic.wav
+```
+
+### text-to-speech
+[`hooks/tts.sh`](hooks/tts.sh) reads Claude's final reply aloud with [Piper](https://github.com/OHF-Voice/piper1-gpl) local neural voices. Nothing leaves the machine.
+
+| Dependency | Where | Used by | Install |
+|---|---|---|---|
 | FFmpeg and jq | Linux, WSL | `ffplay` plays the WAV, `jq` reads the hook input | `sudo apt install -y ffmpeg jq` |
 | uv | Linux, WSL | installs Piper in its own Python | [uv](https://docs.astral.sh/uv/getting-started/installation/) |
 | Piper and voices | Linux, WSL | synthesises French and UK English | see below |
