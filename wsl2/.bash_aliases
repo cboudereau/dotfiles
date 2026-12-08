@@ -15,3 +15,7 @@ alias dsp='docker system prune -a -f --volumes'
 alias k='kubectl'
 export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
 alias k9s='/snap/k9s/current/bin/k9s --readonly'
+
+# Turn Claude Code text-to-speech off and on (see ai/config/claude/README.md)
+alias tts-off='touch ~/.claude/tts-off'
+alias tts-on='rm -f ~/.claude/tts-off'

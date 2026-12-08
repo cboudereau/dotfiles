@@ -13,3 +13,7 @@ export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
 alias k9s='/snap/k9s/current/bin/k9s --readonly'
 alias c=claude
 alias bg="alacritty --title \"Matrix-BG\" --class \"matrix-bg\" -o window.decorations=\'None\' -o window.startup_mode=\'Fullscreen\' -o window.opacity=1.0 -e cmatrix -abs &"
+
+# Turn Claude Code text-to-speech off and on (see ai/config/claude/README.md)
+alias tts-off='touch ~/.claude/tts-off'
+alias tts-on='rm -f ~/.claude/tts-off'

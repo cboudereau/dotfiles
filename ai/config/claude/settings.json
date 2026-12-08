@@ -33,5 +33,29 @@
   "autoMemoryEnabled": false,
   "editorMode": "vim",
   "preferredNotifChannel": "auto",
-  "skipAutoPermissionPrompt": true
+  "skipAutoPermissionPrompt": true,
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash ~/.claude/hooks/tts.sh speak",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash ~/.claude/hooks/tts.sh stop",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
 }
