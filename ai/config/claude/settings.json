@@ -1,6 +1,7 @@
 {
   "env": {
-    "CLAUDE_CODE_PLUGIN_PREFER_HTTPS": "1"
+    "CLAUDE_CODE_PLUGIN_PREFER_HTTPS": "1",
+    "CLAUDE_TTS_MAX_CHARS": "300"
   },
   "attribution": {
     "commit": "",
@@ -39,5 +40,40 @@
   "editorMode": "vim",
   "preferredNotifChannel": "auto",
   "skipAutoPermissionPrompt": true,
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash ~/.claude/hooks/tts.sh speak",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash ~/.claude/hooks/tts.sh prompt",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash ~/.claude/hooks/tts.sh tool",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  },
   "voiceEnabled": true
 }
