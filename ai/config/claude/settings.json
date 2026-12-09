@@ -62,6 +62,17 @@
           }
         ]
       }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash ~/.claude/hooks/tts.sh tool",
+            "timeout": 5
+          }
+        ]
+      }
     ]
   },
   "voiceEnabled": true

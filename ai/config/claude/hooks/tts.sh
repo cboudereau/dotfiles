@@ -1,12 +1,19 @@
 #!/usr/bin/env bash
 # Text-to-speech for Claude Code on Linux and WSL2, with Piper local neural voices.
 #   tts.sh speak   Stop hook: reads the final reply of the turn aloud, in French or UK English.
-#   tts.sh prompt  UserPromptSubmit hook: cuts the current speech, and marks the turn to be read
-#                  when the prompt contains the keyword, even while automatic speech is off.
+#   tts.sh prompt  UserPromptSubmit hook: cuts this session's speech, switches its mode, and marks
+#                  the turn to be read.
+#   tts.sh tool    PreToolUse hook: in demo mode, reads each progress line Claude writes before a
+#                  tool call, as the tool starts, so the demo is narrated while it runs.
+# Each session is silent until a prompt asks, and a mode only applies to its own session:
+#   "piper ..."    any prompt containing the keyword: reads this one reply
+#   "piper on"     reads every reply of this session
+#   "piper demo"   demo mode: reads each short progress line as its tool starts, then the answer
+#   "piper off"    back to silent (also "piper stop")
+# The three commands are the whole prompt; they are handled here and never reach Claude.
 # Settings (environment):
-#   CLAUDE_TTS=0                 turns it off, keyword included
-#   ~/.claude/tts-off            turns automatic speech off: only prompts with the keyword are read
-#   CLAUDE_TTS_KEYWORD           word that asks for one reply to be read (default piper, any case)
+#   CLAUDE_TTS=0                 turns it off in every session
+#   CLAUDE_TTS_KEYWORD           the keyword (default piper, any case)
 #   CLAUDE_TTS_LANG              forces the language (fr or en); detected per reply otherwise
 #   CLAUDE_TTS_VOICE_EN/_FR      Piper voice (default en_GB-alba-medium, fr_FR-siwis-medium)
 #   CLAUDE_TTS_VOICES_DIR        where the voices live (default ~/.local/share/piper)
@@ -15,10 +22,14 @@
 set -u
 
 run_dir="${XDG_RUNTIME_DIR:-/tmp}"
-pid_file="$run_dir/claude-tts.pid"
 input=$(cat)
 session=$(jq -r '.session_id // "default"' <<<"$input" 2>/dev/null)
+pid_file="$run_dir/claude-tts-pid-$session"
+mode_file="$run_dir/claude-tts-mode-$session"
 once_file="$run_dir/claude-tts-once-$session"
+said_file="$run_dir/claude-tts-said-$session"
+gen_file="$run_dir/claude-tts-gen-$session"
+lock_file="$run_dir/claude-tts-lock-$session"
 
 # The speech runs in its own process group, so killing the group stops both Piper and the player.
 stop_speech() {
@@ -39,6 +50,16 @@ last_reply() {
       else . end) | join("\n")' "$transcript"
 }
 
+# Assistant text written in this turn before the tool call with the given id.
+text_before_tool() {
+  jq -rs --arg id "$2" 'reduce .[] as $e ({text: [], done: false};
+      if .done then .
+      elif $e.type == "assistant" and any($e.message.content[]?; .id? == $id) then .done = true
+      elif $e.type == "user" then .text = []
+      elif $e.type == "assistant" then .text += [$e.message.content[]? | select(.type == "text") | .text]
+      else . end) | .text | join("\n")' "$1"
+}
+
 # Drops code blocks, links, and markdown markup so the voice reads prose only.
 to_speech() {
   sed -E '/^[[:space:]]*```/,/^[[:space:]]*```/d' \
@@ -55,35 +76,95 @@ detect_lang() {
   if [ "$fr" -gt "$en" ]; then echo fr; else echo en; fi
 }
 
+# Speaks the text in the background, after the speech already playing in this session. A new
+# prompt changes the generation, so lines still queued from the previous turn are dropped.
+say() {
+  local text=$1 voice model gen
+  command -v piper >/dev/null && command -v ffplay >/dev/null || return
+  [ -n "${text// /}" ] || return
+  if [ "${CLAUDE_TTS_LANG:-$(detect_lang "$text")}" = fr ]; then
+    voice=${CLAUDE_TTS_VOICE_FR:-fr_FR-siwis-medium}
+  else
+    voice=${CLAUDE_TTS_VOICE_EN:-en_GB-alba-medium}
+  fi
+  model="${CLAUDE_TTS_VOICES_DIR:-$HOME/.local/share/piper}/$voice.onnx"
+  [ -f "$model" ] || return
+  gen=$(cat "$gen_file" 2>/dev/null)
+  (
+    exec 9>"$lock_file"
+    flock -w 60 9 || exit 0
+    while [ -s "$pid_file" ] && kill -0 -- -"$(cat "$pid_file")" 2>/dev/null; do sleep 0.2; done
+    [ "$(cat "$gen_file" 2>/dev/null)" = "$gen" ] || exit 0
+    # Its own process group, so the next prompt stops both Piper and the player at once.
+    printf '%s' "$text" | setsid bash -c '
+      piper -m "$1" --length-scale "$2" -f - 2>/dev/null | ffplay -autoexit -nodisp -loglevel quiet - 2>/dev/null' \
+      _ "$model" "${CLAUDE_TTS_LENGTH_SCALE:-0.9}" >/dev/null 2>&1 9>&- &
+    echo $! >"$pid_file"
+  ) >/dev/null 2>&1 </dev/null &
+}
+
 case "${1:-speak}" in
   prompt)
+    date +%s%N >"$gen_file"
     stop_speech
-    rm -f "$once_file"
-    keyword=${CLAUDE_TTS_KEYWORD:-piper}
-    jq -r '.prompt // empty' <<<"$input" | grep -qiw -- "$keyword" || exit 0
+    rm -f "$once_file" "$said_file"
+    [ "${CLAUDE_TTS:-1}" = 0 ] && exit 0
+    keyword=$(tr '[:upper:]' '[:lower:]' <<<"${CLAUDE_TTS_KEYWORD:-piper}")
+    prompt=$(jq -r '.prompt // empty' <<<"$input")
+    # Mode commands: the whole prompt, any case, punctuation ignored. Blocked so Claude never sees them.
+    command=$(tr '[:upper:]' '[:lower:]' <<<"$prompt" | tr -d '[:punct:]' | tr -s '[:space:]' ' ' | sed -E 's/^ //; s/ $//')
+    case "$command" in
+      "$keyword on") echo on >"$mode_file"; reason="Piper reads every reply in this session." ;;
+      "$keyword demo") echo demo >"$mode_file"; reason="Piper demo mode on in this session." ;;
+      "$keyword off" | "$keyword stop") rm -f "$mode_file"; reason="Piper is silent in this session." ;;
+      *) reason= ;;
+    esac
+    if [ -n "$reason" ]; then
+      jq -n --arg r "$reason" '{decision: "block", reason: $r}'
+      exit 0
+    fi
+    case "$(cat "$mode_file" 2>/dev/null)" in
+      demo)
+        touch "$once_file"
+        jq -n '{hookSpecificOutput: {hookEventName: "UserPromptSubmit",
+          additionalContext: "Demo mode: a text-to-speech hook reads aloud, as each tool call starts, the text you wrote just before it, then your final answer. Before the first tool call and at each new step, write one plain sentence of at most 15 words saying what you are doing or what you found. End with a final answer of at most two short sentences."}}'
+        exit 0
+        ;;
+      on) touch "$once_file"; exit 0 ;;
+    esac
+    grep -qiw -- "$keyword" <<<"$prompt" || exit 0
     touch "$once_file"
     jq -n --arg k "$keyword" '{hookSpecificOutput: {hookEventName: "UserPromptSubmit",
       additionalContext: "The word \"\($k)\" in this prompt may only be a request to read the reply aloud with a text-to-speech hook. When it is, ignore it and answer the rest of the prompt."}}'
     ;;
+  tool)
+    [ "$(cat "$mode_file" 2>/dev/null)" = demo ] || exit 0
+    transcript=$(jq -r '.transcript_path // empty' <<<"$input")
+    tool_id=$(jq -r '.tool_use_id // empty' <<<"$input")
+    [ -f "$transcript" ] && [ -n "$tool_id" ] || exit 0
+    # The text reaches the transcript after this hook returns: wait for it in the background.
+    # Parallel tool calls share the same text: the checksum makes it play once.
+    (
+      for _ in $(seq 1 "${CLAUDE_TTS_INTRO_WAIT:-100}"); do
+        if grep -qF "$tool_id" "$transcript"; then
+          text=$(text_before_tool "$transcript" "$tool_id" | to_speech)
+          sum=$(printf '%s' "$text" | md5sum)
+          exec 8>"$lock_file.said"
+          flock 8
+          [ "$sum" = "$(cat "$said_file" 2>/dev/null)" ] && break
+          echo "$sum" >"$said_file"
+          say "$text"
+          break
+        fi
+        sleep 0.1
+      done
+    ) >/dev/null 2>&1 </dev/null &
+    ;;
   speak)
     [ "${CLAUDE_TTS:-1}" = 0 ] && exit 0
-    if [ -e "$once_file" ]; then rm -f "$once_file"; elif [ -e ~/.claude/tts-off ]; then exit 0; fi
-    command -v piper >/dev/null && command -v ffplay >/dev/null || exit 0
-    text=$(last_reply "$input" | to_speech)
-    [ -n "${text// /}" ] || exit 0
-    if [ "${CLAUDE_TTS_LANG:-$(detect_lang "$text")}" = fr ]; then
-      voice=${CLAUDE_TTS_VOICE_FR:-fr_FR-siwis-medium}
-    else
-      voice=${CLAUDE_TTS_VOICE_EN:-en_GB-alba-medium}
-    fi
-    model="${CLAUDE_TTS_VOICES_DIR:-$HOME/.local/share/piper}/$voice.onnx"
-    [ -f "$model" ] || exit 0
-    stop_speech
-    # Detached in a new session so Claude does not wait for the speech to end.
-    printf '%s' "$text" | setsid bash -c '
-      piper -m "$1" --length-scale "$2" -f - 2>/dev/null | ffplay -autoexit -nodisp -loglevel quiet - 2>/dev/null' \
-      _ "$model" "${CLAUDE_TTS_LENGTH_SCALE:-0.9}" >/dev/null 2>&1 &
-    echo $! >"$pid_file"
+    [ -e "$once_file" ] || exit 0
+    rm -f "$once_file"
+    say "$(last_reply "$input" | to_speech)"
     ;;
 esac
 exit 0

@@ -26,7 +26,3 @@ chrome-debug() {
     --disable-renderer-backgrounding \
     --disable-background-timer-throttling >/dev/null 2>&1 &
 }
-
-# Turn Claude Code text-to-speech off and on (see ai/config/claude/README.md)
-alias tts-off='touch ~/.claude/tts-off'
-alias tts-on='rm -f ~/.claude/tts-off'
