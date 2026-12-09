@@ -30,7 +30,7 @@ Claude Code runs in WSL2 (Ubuntu) and drives the Windows Chrome.
 | Dependency | Where | Used by | Install |
 |---|---|---|---|
 | [WSL2 config](../../../wsl2/.wslconfig) | Windows | voice mode (WSLg audio), Playwright MCP (mirrored `localhost`) | see below |
-| [wsl2 dotfiles](../../../wsl2/README.md) | WSL | `WINDOWS_HOME` and `chrome-debug` from `.bash_aliases` | `cp wsl2/.bash_aliases ~` |
+| [wsl2 dotfiles](../../../wsl2/README.md) | WSL | `WINDOWS_HOME` and the `chrome-debug` alias from `.bash_aliases` | `cp wsl2/.bash_aliases ~` |
 | Node.js (nvm) | WSL | `npx` for the Playwright MCP server | [nvm](https://github.com/nvm-sh/nvm), then `nvm install 22` |
 | SoX with PulseAudio format | WSL | voice mode (`rec` records the microphone) | `sudo apt install sox libsox-fmt-pulse` |
 | Google Chrome | Windows | Playwright MCP drives it over CDP | [google.com/chrome](https://www.google.com/chrome/) |
@@ -53,6 +53,7 @@ ls /mnt/wslg/PulseServer    # exists
 ```bash
 cp ai/config/claude/{settings.json,statusline-command.sh} ~/.claude/
 mkdir -p ~/.claude/hooks && cp ai/config/claude/hooks/tts.sh ~/.claude/hooks/
+mkdir -p ~/.claude/skills && cp -r ai/config/claude/skills/chrome-debug ~/.claude/skills/  # WSL2 only
 ```
 
 `settings.json` declares the marketplace and enables `ni@itsaspacestation`. Claude prompts to install it on the next start. To install by hand:
@@ -156,14 +157,14 @@ Claude drives the Windows Chrome over the Chrome DevTools Protocol (CDP), so tes
 claude mcp add playwright -s user -- npx @playwright/mcp@latest --cdp-endpoint http://localhost:9222
 ```
 
-Before each test session, start Chrome from WSL:
-```bash
-chrome-debug
-```
+Before each test session, start Chrome, in one of three ways:
+- in Claude, say "chrome debug" anywhere in the prompt, e.g. `chrome debug, run the BET-1937 demo`: the [chrome-debug skill](skills/chrome-debug/SKILL.md) starts it first;
+- in Claude, type `/chrome-debug`;
+- in a WSL shell, run `chrome-debug` (alias from [.bash_aliases](../../../wsl2/.bash_aliases)).
 
-`chrome-debug` (from [.bash_aliases](../../../wsl2/.bash_aliases)) starts Windows Chrome with:
+All three run [chrome-debug.sh](skills/chrome-debug/chrome-debug.sh). It does nothing when port 9222 already answers, otherwise starts Windows Chrome with:
 - `--remote-debugging-port=9222`: the CDP endpoint the MCP server connects to.
-- `--user-data-dir=$WINDOWS_HOME/.chrome-pw`: a dedicated profile. Chrome 136 and later refuse remote debugging on the default profile. Sign-ins are kept between launches.
+- `--user-data-dir=%UserProfile%\.chrome-pw`: a dedicated profile. Chrome 136 and later refuse remote debugging on the default profile. Sign-ins are kept between launches.
 - `--disable-backgrounding-occluded-windows`, `--disable-renderer-backgrounding`, `--disable-background-timer-throttling`: keep the page rendering when the window is covered. Otherwise Playwright waits forever for elements to be stable.
 
 Close that Chrome when done: while it runs, any local process can control it through port 9222.
