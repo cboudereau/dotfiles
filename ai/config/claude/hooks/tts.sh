@@ -21,7 +21,9 @@
 #   CLAUDE_TTS_MAX_CHARS         longest text read aloud (default 1000)
 set -u
 
-run_dir="${XDG_RUNTIME_DIR:-/tmp}"
+# Not $XDG_RUNTIME_DIR: systemd deletes it when the last login session closes, modes included.
+run_dir="${XDG_CACHE_HOME:-$HOME/.cache}/claude-tts"
+mkdir -p "$run_dir"
 input=$(cat)
 session=$(jq -r '.session_id // "default"' <<<"$input" 2>/dev/null)
 pid_file="$run_dir/claude-tts-pid-$session"
@@ -31,9 +33,22 @@ said_file="$run_dir/claude-tts-said-$session"
 gen_file="$run_dir/claude-tts-gen-$session"
 lock_file="$run_dir/claude-tts-lock-$session"
 
+# Process start time, in clock ticks since boot.
+start_time() {
+  awk '{print $22}' "/proc/$1/stat" 2>/dev/null
+}
+
+# True while this session's speech plays. The file holds the ID and its start time: the file
+# outlives a reboot, and the ID may then belong to another process.
+speaking() {
+  local pid start
+  [ -s "$pid_file" ] && read -r pid start <"$pid_file" || return 1
+  [ -n "$start" ] && [ "$(start_time "$pid")" = "$start" ]
+}
+
 # The speech runs in its own process group, so killing the group stops both Piper and the player.
 stop_speech() {
-  [ -s "$pid_file" ] && kill -- -"$(cat "$pid_file")" 2>/dev/null
+  speaking && kill -- -"$(cut -d' ' -f1 "$pid_file")" 2>/dev/null
   rm -f "$pid_file"
 }
 
@@ -93,13 +108,13 @@ say() {
   (
     exec 9>"$lock_file"
     flock -w 60 9 || exit 0
-    while [ -s "$pid_file" ] && kill -0 -- -"$(cat "$pid_file")" 2>/dev/null; do sleep 0.2; done
+    while speaking; do sleep 0.2; done
     [ "$(cat "$gen_file" 2>/dev/null)" = "$gen" ] || exit 0
     # Its own process group, so the next prompt stops both Piper and the player at once.
     printf '%s' "$text" | setsid bash -c '
       piper -m "$1" --length-scale "$2" -f - 2>/dev/null | ffplay -autoexit -nodisp -loglevel quiet - 2>/dev/null' \
       _ "$model" "${CLAUDE_TTS_LENGTH_SCALE:-0.9}" >/dev/null 2>&1 9>&- &
-    echo $! >"$pid_file"
+    echo "$! $(start_time $!)" >"$pid_file"
   ) >/dev/null 2>&1 </dev/null &
 }
 

@@ -119,7 +119,7 @@ Every session starts silent. Speech is per session: other Claude sessions stay s
 | `piper demo` | demo mode: reads each progress line as its tool starts, then a short final answer |
 | `piper off` or `piper stop` | silent again |
 
-The three commands must be the whole prompt (any case, punctuation ignored). The hook handles them and blocks the prompt, so they cost no tokens. Modes live in `$XDG_RUNTIME_DIR` and reset when WSL or the machine restarts.
+The three commands must be the whole prompt (any case, punctuation ignored). The hook handles them and blocks the prompt, so they cost no tokens. Modes live in `~/.cache/claude-tts`, so they survive WSL and machine restarts: a resumed session (`claude --resume`) keeps its mode, a new one starts silent.
 
 The keyword is matched as a whole word anywhere in the prompt, typed or dictated. It reads the reply only when the turn ends: during a long demo, use `piper demo` instead. The hook tells Claude to ignore the keyword, but a prompt about Piper itself also triggers it: change the word with `CLAUDE_TTS_KEYWORD`.
 
