@@ -3,14 +3,14 @@
 #   tts.sh speak   Stop hook: reads the final reply of the turn aloud, in French or UK English.
 #   tts.sh prompt  UserPromptSubmit hook: cuts this session's speech, switches its mode, and marks
 #                  the turn to be read.
-#   tts.sh tool    PreToolUse hook: in demo mode, reads each progress line Claude writes before a
-#                  tool call, as the tool starts, so the demo is narrated while it runs.
+#   tts.sh tool    PreToolUse hook: in a narrated turn, reads each progress line Claude writes
+#                  before a tool call, as the tool starts, so the work is narrated while it runs.
 # Each session is silent until a prompt asks, and a mode only applies to its own session:
-#   "piper ..."    any prompt containing the keyword: reads this one reply
-#   "piper on"     reads every reply of this session
-#   "piper demo"   demo mode: reads each short progress line as its tool starts, then the answer
+#   "piper ..."    any prompt containing the keyword: narrates this turn
+#   "piper on"     narrates every turn of this session (also "piper demo")
 #   "piper off"    back to silent (also "piper stop")
-# The three commands are the whole prompt; they are handled here and never reach Claude.
+# A command may start a longer prompt ("piper stop, continue"): the rest goes to Claude. A prompt
+# that is only a command is handled here and never reaches Claude.
 # Settings (environment):
 #   CLAUDE_TTS=0                 turns it off in every session
 #   CLAUDE_TTS_KEYWORD           the keyword (default piper, any case)
@@ -32,6 +32,7 @@ once_file="$run_dir/claude-tts-once-$session"
 said_file="$run_dir/claude-tts-said-$session"
 gen_file="$run_dir/claude-tts-gen-$session"
 lock_file="$run_dir/claude-tts-lock-$session"
+narrate_file="$run_dir/claude-tts-narrate-$session"
 
 # Process start time, in clock ticks since boot.
 start_time() {
@@ -122,38 +123,33 @@ case "${1:-speak}" in
   prompt)
     date +%s%N >"$gen_file"
     stop_speech
-    rm -f "$once_file" "$said_file"
+    rm -f "$once_file" "$said_file" "$narrate_file"
     [ "${CLAUDE_TTS:-1}" = 0 ] && exit 0
     keyword=$(tr '[:upper:]' '[:lower:]' <<<"${CLAUDE_TTS_KEYWORD:-piper}")
     prompt=$(jq -r '.prompt // empty' <<<"$input")
-    # Mode commands: the whole prompt, any case, punctuation ignored. Blocked so Claude never sees them.
-    command=$(tr '[:upper:]' '[:lower:]' <<<"$prompt" | tr -d '[:punct:]' | tr -s '[:space:]' ' ' | sed -E 's/^ //; s/ $//')
-    case "$command" in
-      "$keyword on") echo on >"$mode_file"; reason="Piper reads every reply in this session." ;;
-      "$keyword demo") echo demo >"$mode_file"; reason="Piper demo mode on in this session." ;;
-      "$keyword off" | "$keyword stop") rm -f "$mode_file"; reason="Piper is silent in this session." ;;
-      *) reason= ;;
+    # Mode commands open the prompt, any case, punctuation ignored.
+    words=$(tr '[:upper:]' '[:lower:]' <<<"$prompt" | tr -d '[:punct:]' | tr -s '[:space:]' ' ' | sed -E 's/^ //; s/ $//')
+    case "$words" in
+      "$keyword on" | "$keyword on "* | "$keyword demo" | "$keyword demo "*)
+        echo on >"$mode_file"; command=on; reason="Piper narrates every turn in this session." ;;
+      "$keyword off" | "$keyword off "* | "$keyword stop" | "$keyword stop "*)
+        rm -f "$mode_file"; command=off; reason="Piper is silent in this session." ;;
+      *) command= ;;
     esac
-    if [ -n "$reason" ]; then
+    # A prompt that is only a command never reaches Claude.
+    if [ -n "$command" ] && [ "$(wc -w <<<"$words")" -eq 2 ]; then
       jq -n --arg r "$reason" '{decision: "block", reason: $r}'
       exit 0
     fi
-    case "$(cat "$mode_file" 2>/dev/null)" in
-      demo)
-        touch "$once_file"
-        jq -n '{hookSpecificOutput: {hookEventName: "UserPromptSubmit",
-          additionalContext: "Demo mode: a text-to-speech hook reads aloud, as each tool call starts, the text you wrote just before it, then your final answer. Before the first tool call and at each new step, write one plain sentence of at most 15 words saying what you are doing or what you found. End with a final answer of at most two short sentences."}}'
-        exit 0
-        ;;
-      on) touch "$once_file"; exit 0 ;;
-    esac
-    grep -qiw -- "$keyword" <<<"$prompt" || exit 0
-    touch "$once_file"
-    jq -n --arg k "$keyword" '{hookSpecificOutput: {hookEventName: "UserPromptSubmit",
-      additionalContext: "The word \"\($k)\" in this prompt may only be a request to read the reply aloud with a text-to-speech hook. When it is, ignore it and answer the rest of the prompt."}}'
+    [ "$command" = off ] && exit 0
+    if [ "$(cat "$mode_file" 2>/dev/null)" = on ] || grep -qiw -- "$keyword" <<<"$prompt"; then
+      touch "$once_file" "$narrate_file"
+      jq -n --arg k "$keyword" '{hookSpecificOutput: {hookEventName: "UserPromptSubmit",
+        additionalContext: "A text-to-speech hook narrates this turn: as each tool call starts, it reads aloud the text you wrote just before it, then your final answer. Before the first tool call and at each new step, write one plain sentence of at most 15 words saying what you are doing or what you found. End with a final answer of at most two short sentences. The word \"\($k)\" in the prompt only asks for this narration: ignore it."}}'
+    fi
     ;;
   tool)
-    [ "$(cat "$mode_file" 2>/dev/null)" = demo ] || exit 0
+    [ -e "$narrate_file" ] || exit 0
     transcript=$(jq -r '.transcript_path // empty' <<<"$input")
     tool_id=$(jq -r '.tool_use_id // empty' <<<"$input")
     [ -f "$transcript" ] && [ -n "$tool_id" ] || exit 0

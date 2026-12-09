@@ -107,23 +107,22 @@ echo "Hello, the test is ready." | piper -m ~/.local/share/piper/en_GB-alba-medi
 
 `settings.json` registers three hooks:
 - `Stop`: `tts.sh speak` reads the final reply of the turn, the text after the last tool call. It drops code blocks, links, and markdown, picks French or UK English by counting stop words, and plays in the background so Claude does not wait.
-- `UserPromptSubmit`: `tts.sh prompt` cuts this session's speech when you send a new prompt, switches the session's mode, and marks the turn to be read.
-- `PreToolUse`: `tts.sh tool` reads, in demo mode, the progress line Claude wrote before each tool, as that tool starts.
+- `UserPromptSubmit`: `tts.sh prompt` cuts this session's speech when you send a new prompt, switches the session's mode, and marks the turn to be narrated.
+- `PreToolUse`: `tts.sh tool` reads, in a narrated turn, the progress line Claude wrote before each tool, as that tool starts.
 
 Every session starts silent. Speech is per session: other Claude sessions stay silent and never cut it. Type in the session:
 
 | Prompt | Effect in this session |
 |---|---|
-| any prompt containing `piper`, e.g. `piper, summarise this` | reads the final reply of this turn |
-| `piper on` | reads every final reply |
-| `piper demo` | demo mode: reads each progress line as its tool starts, then a short final answer |
-| `piper off` or `piper stop` | silent again |
+| any prompt containing `piper`, e.g. `piper, run the demo` | narrates this turn |
+| `piper on` (or `piper demo`) | narrates every turn |
+| `piper off` (or `piper stop`) | silent again, and cuts the speech |
 
-The three commands must be the whole prompt (any case, punctuation ignored). The hook handles them and blocks the prompt, so they cost no tokens. Modes live in `~/.cache/claude-tts`, so they survive WSL and machine restarts: a resumed session (`claude --resume`) keeps its mode, a new one starts silent.
+A command can open a longer prompt, e.g. `piper stop, continue`: the mode changes and the rest goes to Claude. A prompt that is only a command is handled by the hook and never reaches Claude, so it costs no tokens. Modes live in `~/.cache/claude-tts`, so they survive WSL and machine restarts: a resumed session (`claude --resume`) keeps its mode, a new one starts silent.
 
-The keyword is matched as a whole word anywhere in the prompt, typed or dictated. It reads the reply only when the turn ends: during a long demo, use `piper demo` instead. The hook tells Claude to ignore the keyword, but a prompt about Piper itself also triggers it: change the word with `CLAUDE_TTS_KEYWORD`.
+A narrated turn asks Claude to write one sentence of at most 15 words before each step, saying what it is doing or what it found, and to end with at most two short sentences. Each line reaches the transcript only once its tool starts, so it plays about 0.2 s into that tool, while the work runs. Lines queue instead of cutting each other, parallel tool calls read their shared line once, and a new prompt drops what is still queued.
 
-Demo mode asks Claude to write one sentence of at most 15 words before each step, saying what it is doing or what it found, and to end with at most two short sentences. Each line reaches the transcript only once its tool starts, so it plays about 0.2 s into that tool, while the demo runs. Lines queue instead of cutting each other, parallel tool calls read their shared line once, and a new prompt drops what is still queued.
+The keyword is matched as a whole word anywhere in the prompt, typed or dictated. The hook tells Claude to ignore it, but a prompt about Piper itself also triggers it: change the word with `CLAUDE_TTS_KEYWORD`.
 
 The hook stays silent when Piper, `ffplay`, or the voice is missing.
 
@@ -132,7 +131,7 @@ Settings, as environment variables (in `settings.json` `env` or the shell):
 | Variable | Effect |
 |---|---|
 | `CLAUDE_TTS=0` | Turns it off in every session, keyword included. |
-| `CLAUDE_TTS_KEYWORD` | The keyword, also used by the mode commands (default `piper`). |
+| `CLAUDE_TTS_KEYWORD` | The keyword, also used by the commands (default `piper`). |
 | `CLAUDE_TTS_LANG` | Forces `fr` or `en` instead of detecting it. |
 | `CLAUDE_TTS_VOICE_EN`, `CLAUDE_TTS_VOICE_FR` | Piper voice (default `en_GB-alba-medium`, `fr_FR-siwis-medium`). |
 | `CLAUDE_TTS_VOICES_DIR` | Voice folder (default `~/.local/share/piper`). |
