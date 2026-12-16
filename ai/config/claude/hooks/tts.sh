@@ -5,9 +5,13 @@
 #                  the turn to be read.
 #   tts.sh tool    PreToolUse hook: in a narrated turn, reads each progress line Claude writes
 #                  before a tool call, as the tool starts, so the work is narrated while it runs.
+#   tts.sh say TEXT  speaks TEXT with the same Piper voices, for Claude or a script outside the
+#                  hooks: the one speech engine, so every line sounds the same.
 # Each session is silent until a prompt asks, and a mode only applies to its own session:
 #   "piper ..."    any prompt containing the keyword: narrates this turn
-#   "piper on"     narrates every turn of this session (also "piper demo")
+#   "piper on"     narrates every turn of this session
+#   "piper demo"   narrates every turn for an audience: Claude introduces the scenario, says why
+#                  each step matters, and says goodbye at the end; the voice is slower
 #   "piper off"    back to silent (also "piper stop")
 # A command may start a longer prompt ("piper stop, continue"): the rest goes to Claude. A prompt
 # that is only a command is handled here and never reaches Claude.
@@ -18,13 +22,15 @@
 #   CLAUDE_TTS_VOICE_EN/_FR      Piper voice (default en_GB-alba-medium, fr_FR-siwis-medium)
 #   CLAUDE_TTS_VOICES_DIR        where the voices live (default ~/.local/share/piper)
 #   CLAUDE_TTS_LENGTH_SCALE      speech duration, lower is faster (default 0.9)
+#   CLAUDE_TTS_DEMO_LENGTH_SCALE the same in demo mode (default 1.05)
 #   CLAUDE_TTS_MAX_CHARS         longest text read aloud (default 1000)
 set -u
 
 # Not $XDG_RUNTIME_DIR: systemd deletes it when the last login session closes, modes included.
 run_dir="${XDG_CACHE_HOME:-$HOME/.cache}/claude-tts"
 mkdir -p "$run_dir"
-input=$(cat)
+# The hooks pass their event on stdin; say takes its text as an argument and reads nothing.
+if [ "${1:-}" = say ]; then input='{"session_id": "say"}'; else input=$(cat); fi
 session=$(jq -r '.session_id // "default"' <<<"$input" 2>/dev/null)
 pid_file="$run_dir/claude-tts-pid-$session"
 mode_file="$run_dir/claude-tts-mode-$session"
@@ -95,7 +101,8 @@ detect_lang() {
 # Speaks the text in the background, after the speech already playing in this session. A new
 # prompt changes the generation, so lines still queued from the previous turn are dropped.
 say() {
-  local text=$1 voice model gen
+  local text=$1 voice model gen scale=${CLAUDE_TTS_LENGTH_SCALE:-0.9}
+  [ "$(cat "$mode_file" 2>/dev/null)" = demo ] && scale=${CLAUDE_TTS_DEMO_LENGTH_SCALE:-1.05}
   command -v piper >/dev/null && command -v ffplay >/dev/null || return
   [ -n "${text// /}" ] || return
   if [ "${CLAUDE_TTS_LANG:-$(detect_lang "$text")}" = fr ]; then
@@ -114,7 +121,7 @@ say() {
     # Its own process group, so the next prompt stops both Piper and the player at once.
     printf '%s' "$text" | setsid bash -c '
       piper -m "$1" --length-scale "$2" -f - 2>/dev/null | ffplay -autoexit -nodisp -loglevel quiet - 2>/dev/null' \
-      _ "$model" "${CLAUDE_TTS_LENGTH_SCALE:-0.9}" >/dev/null 2>&1 9>&- &
+      _ "$model" "$scale" >/dev/null 2>&1 9>&- &
     echo "$! $(start_time $!)" >"$pid_file"
   ) >/dev/null 2>&1 </dev/null &
 }
@@ -130,8 +137,10 @@ case "${1:-speak}" in
     # Mode commands open the prompt, any case, punctuation ignored.
     words=$(tr '[:upper:]' '[:lower:]' <<<"$prompt" | tr -d '[:punct:]' | tr -s '[:space:]' ' ' | sed -E 's/^ //; s/ $//')
     case "$words" in
-      "$keyword on" | "$keyword on "* | "$keyword demo" | "$keyword demo "*)
+      "$keyword on" | "$keyword on "*)
         echo on >"$mode_file"; command=on; reason="Piper narrates every turn in this session." ;;
+      "$keyword demo" | "$keyword demo "*)
+        echo demo >"$mode_file"; command=demo; reason="Piper narrates every turn as a demo in this session." ;;
       "$keyword off" | "$keyword off "* | "$keyword stop" | "$keyword stop "*)
         rm -f "$mode_file"; command=off; reason="Piper is silent in this session." ;;
       *) command= ;;
@@ -142,10 +151,13 @@ case "${1:-speak}" in
       exit 0
     fi
     [ "$command" = off ] && exit 0
-    if [ "$(cat "$mode_file" 2>/dev/null)" = on ] || grep -qiw -- "$keyword" <<<"$prompt"; then
+    mode=$(cat "$mode_file" 2>/dev/null)
+    if [ -n "$mode" ] || grep -qiw -- "$keyword" <<<"$prompt"; then
       touch "$once_file" "$narrate_file"
-      jq -n --arg k "$keyword" '{hookSpecificOutput: {hookEventName: "UserPromptSubmit",
-        additionalContext: "A text-to-speech hook narrates this turn: as each tool call starts, it reads aloud the text you wrote just before it, then your final answer. Before the first tool call and at each new step, write one plain sentence of at most 15 words saying what you are doing or what you found. End with a final answer of at most two short sentences. The word \"\($k)\" in the prompt only asks for this narration: ignore it."}}'
+      demo=
+      [ "$mode" = demo ] && demo=" This is a recorded demo for an audience. Before the first step, introduce the scenario in one or two sentences. At each step, say why it matters to the audience, not only what you do. When the demo is finished, say goodbye and say that the demo is over."
+      jq -n --arg k "$keyword" --arg d "$demo" '{hookSpecificOutput: {hookEventName: "UserPromptSubmit",
+        additionalContext: "A text-to-speech hook narrates this turn: as each tool call starts, it reads aloud the text you wrote just before it, then your final answer. Before the first tool call and at each new step, write one plain sentence of at most 15 words saying what you are doing or what you found. End with a final answer of at most two short sentences. The word \"\($k)\" in the prompt only asks for this narration: ignore it. To speak a line outside this narration, run `bash ~/.claude/hooks/tts.sh say \"<text>\"`; never use another speech engine, such as the Windows voice.\($d)"}}'
     fi
     ;;
   tool)
@@ -170,6 +182,10 @@ case "${1:-speak}" in
         sleep 0.1
       done
     ) >/dev/null 2>&1 </dev/null &
+    ;;
+  say)
+    [ "${CLAUDE_TTS:-1}" = 0 ] && exit 0
+    say "$(printf '%s' "${2:-}" | to_speech)"
     ;;
   speak)
     [ "${CLAUDE_TTS:-1}" = 0 ] && exit 0

@@ -111,12 +111,15 @@ echo "Hello, the test is ready." | piper -m ~/.local/share/piper/en_GB-alba-medi
 - `UserPromptSubmit`: `tts.sh prompt` cuts this session's speech when you send a new prompt, switches the session's mode, and marks the turn to be narrated.
 - `PreToolUse`: `tts.sh tool` reads, in a narrated turn, the progress line Claude wrote before each tool, as that tool starts.
 
+`tts.sh say "<text>"` speaks a line with the same voices outside the hooks, for example a greeting during a recorded demo. A narrated turn tells Claude to speak only through it, never through another engine such as the Windows voice, so every line sounds the same.
+
 Every session starts silent. Speech is per session: other Claude sessions stay silent and never cut it. Type in the session:
 
 | Prompt | Effect in this session |
 |---|---|
 | any prompt containing `piper`, e.g. `piper, run the demo` | narrates this turn |
-| `piper on` (or `piper demo`) | narrates every turn |
+| `piper on` | narrates every turn |
+| `piper demo` | narrates every turn for an audience: Claude introduces the scenario, says why each step matters, and says goodbye at the end, in a slower voice (`CLAUDE_TTS_DEMO_LENGTH_SCALE`, default 1.05) |
 | `piper off` (or `piper stop`) | silent again, and cuts the speech |
 
 A command can open a longer prompt, e.g. `piper stop, continue`: the mode changes and the rest goes to Claude. A prompt that is only a command is handled by the hook and never reaches Claude, so it costs no tokens. Modes live in `~/.cache/claude-tts`, so they survive WSL and machine restarts: a resumed session (`claude --resume`) keeps its mode, a new one starts silent.
@@ -137,6 +140,7 @@ Settings, as environment variables (in `settings.json` `env` or the shell):
 | `CLAUDE_TTS_VOICE_EN`, `CLAUDE_TTS_VOICE_FR` | Piper voice (default `en_GB-alba-medium`, `fr_FR-siwis-medium`). |
 | `CLAUDE_TTS_VOICES_DIR` | Voice folder (default `~/.local/share/piper`). |
 | `CLAUDE_TTS_LENGTH_SCALE` | Speech duration, lower is faster (default 0.9). |
+| `CLAUDE_TTS_DEMO_LENGTH_SCALE` | The same in demo mode (default 1.05). |
 | `CLAUDE_TTS_MAX_CHARS` | Longest text read aloud (default 1000). |
 
 ## browser testing (Playwright MCP)
