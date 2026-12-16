@@ -23,7 +23,7 @@
 #   CLAUDE_TTS_LANG              forces the language (fr or en); detected per reply otherwise
 #   CLAUDE_TTS_VOICE_EN/_FR      Piper voice (default en_GB-alba-medium, fr_FR-siwis-medium)
 #   CLAUDE_TTS_VOICES_DIR        where the voices live (default ~/.local/share/piper)
-#   CLAUDE_TTS_LENGTH_SCALE      speech duration, lower is faster (default 0.9)
+#   CLAUDE_TTS_LENGTH_SCALE      speech duration, lower is faster (default 1, the voice's own pace)
 #   CLAUDE_TTS_MAX_CHARS         longest text read aloud (default 1000)
 set -u
 
@@ -114,7 +114,7 @@ model_for() {
 # Speaks the text in the background, after the speech already playing in this session. A new
 # prompt changes the generation, so lines still queued from the previous turn are dropped.
 say() {
-  local text=$1 model gen scale=${CLAUDE_TTS_LENGTH_SCALE:-0.9}
+  local text=$1 model gen scale=${CLAUDE_TTS_LENGTH_SCALE:-1}
   command -v piper >/dev/null && command -v ffplay >/dev/null || return
   [ -n "${text// /}" ] || return
   model=$(model_for "$text") || return
@@ -198,7 +198,7 @@ case "${1:-speak}" in
     text=$(printf '%s' "${2:-}" | to_speech)
     [ -n "${text// /}" ] && [ -n "${3:-}" ] && command -v piper >/dev/null || exit 1
     model=$(model_for "$text") || exit 1
-    printf '%s' "$text" | piper -m "$model" --length-scale "${CLAUDE_TTS_LENGTH_SCALE:-0.9}" -f "$3" 2>/dev/null || exit 1
+    printf '%s' "$text" | piper -m "$model" --length-scale "${CLAUDE_TTS_LENGTH_SCALE:-1}" -f "$3" 2>/dev/null || exit 1
     ;;
   speak)
     [ "${CLAUDE_TTS:-1}" = 0 ] && exit 0

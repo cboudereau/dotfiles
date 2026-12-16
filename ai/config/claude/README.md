@@ -142,7 +142,7 @@ Settings, as environment variables (in `settings.json` `env` or the shell):
 | `CLAUDE_TTS_LANG` | Forces `fr` or `en` instead of detecting it. |
 | `CLAUDE_TTS_VOICE_EN`, `CLAUDE_TTS_VOICE_FR` | Piper voice (default `en_GB-alba-medium`, `fr_FR-siwis-medium`). |
 | `CLAUDE_TTS_VOICES_DIR` | Voice folder (default `~/.local/share/piper`). |
-| `CLAUDE_TTS_LENGTH_SCALE` | Speech duration, lower is faster (default 0.9). |
+| `CLAUDE_TTS_LENGTH_SCALE` | Speech duration, lower is faster (default 1, the voice's own pace). |
 | `CLAUDE_TTS_MAX_CHARS` | Longest text read aloud (default 1000). |
 
 ## browser testing (Playwright MCP)
