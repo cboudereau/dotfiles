@@ -43,7 +43,9 @@ demo() {
 
 default_root() {
   local home
-  if command -v cmd.exe >/dev/null && home=$(cmd.exe /c "<nul set /p=%UserProfile%" 2>/dev/null) && [ -n "$home" ]; then
+  # set /p ends with error level 1 even when it prints the folder.
+  home=$(cmd.exe /c "<nul set /p=%UserProfile%" 2>/dev/null || true)
+  if [ -n "$home" ]; then
     printf '%s/Videos/web-demo' "$(wslpath -au "$home")"
   else
     printf '%s/Videos/web-demo' "$HOME"
