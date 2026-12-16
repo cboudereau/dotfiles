@@ -118,7 +118,8 @@ Every session starts silent. Speech is per session: other Claude sessions stay s
 | Prompt | Effect in this session |
 |---|---|
 | any prompt containing `piper`, e.g. `piper, run the demo` | narrates this turn |
-| `piper on` (or `piper demo`) | narrates every turn |
+| `piper on` | narrates every turn |
+| `piper demo` | narrates every turn for an audience: Claude introduces the scenario, says why each step matters, and says goodbye at the end, in a slower voice (`CLAUDE_TTS_DEMO_LENGTH_SCALE`, default 1.05) |
 | `piper off` (or `piper stop`) | silent again, and cuts the speech |
 
 A command can open a longer prompt, e.g. `piper stop, continue`: the mode changes and the rest goes to Claude. A prompt that is only a command is handled by the hook and never reaches Claude, so it costs no tokens. Modes live in `~/.cache/claude-tts`, so they survive WSL and machine restarts: a resumed session (`claude --resume`) keeps its mode, a new one starts silent.
@@ -139,6 +140,7 @@ Settings, as environment variables (in `settings.json` `env` or the shell):
 | `CLAUDE_TTS_VOICE_EN`, `CLAUDE_TTS_VOICE_FR` | Piper voice (default `en_GB-alba-medium`, `fr_FR-siwis-medium`). |
 | `CLAUDE_TTS_VOICES_DIR` | Voice folder (default `~/.local/share/piper`). |
 | `CLAUDE_TTS_LENGTH_SCALE` | Speech duration, lower is faster (default 0.9). |
+| `CLAUDE_TTS_DEMO_LENGTH_SCALE` | The same in demo mode (default 1.05). |
 | `CLAUDE_TTS_MAX_CHARS` | Longest text read aloud (default 1000). |
 
 ## browser testing (Playwright MCP)
