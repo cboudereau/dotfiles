@@ -54,6 +54,7 @@ ls /mnt/wslg/PulseServer    # exists
 cp ai/config/claude/{settings.json,statusline-command.sh} ~/.claude/
 mkdir -p ~/.claude/hooks && cp ai/config/claude/hooks/tts.sh ~/.claude/hooks/
 mkdir -p ~/.claude/skills && cp -r ai/config/claude/skills/chrome-debug ~/.claude/skills/  # WSL2 only
+cp -r ai/config/claude/skills/web-demo-record ~/.claude/skills/  # WSL2 only
 ```
 
 `settings.json` declares the marketplace and enables `ni@itsaspacestation`. Claude prompts to install it on the next start. To install by hand:
@@ -110,6 +111,8 @@ echo "Hello, the test is ready." | piper -m ~/.local/share/piper/en_GB-alba-medi
 - `Stop`: `tts.sh speak` reads the final reply of the turn, the text after the last tool call. It drops code blocks, links, and markdown, picks French or UK English by counting stop words, and plays in the background so Claude does not wait.
 - `UserPromptSubmit`: `tts.sh prompt` cuts this session's speech when you send a new prompt, switches the session's mode, and marks the turn to be narrated.
 - `PreToolUse`: `tts.sh tool` reads, in a narrated turn, the progress line Claude wrote before each tool, as that tool starts.
+
+`tts.sh render "<text>" <file.wav>` writes a line to a WAV file with the same voice, without playing it, for the [web demo recording](#web-demo-recording).
 
 `tts.sh say "<text>"` speaks a line with the same voices outside the hooks, for example a greeting during a recorded demo. A narrated turn tells Claude to speak only through it, never through another engine such as the Windows voice, so every line sounds the same.
 
@@ -176,3 +179,13 @@ Close that Chrome when done: while it runs, any local process can control it thr
 - Keep the Chrome window open, not minimised: a minimised window pauses rendering and blocks clicks.
 - Sign in to the target sites yourself in that Chrome.
 - Snapshots and screenshots go to `.playwright-mcp/` in the working directory: add it to `.gitignore` (global: `~/.config/git/ignore`).
+
+## web demo recording
+The [web-demo-record skill](skills/web-demo-record/SKILL.md) records a narrated video of a demo Claude drives in the debug Chrome (WSL2). Ask Claude to "record the demo", or type `/web-demo-record`.
+
+- [screencast.mjs](skills/web-demo-record/screencast.mjs) records the page on show as frames over CDP, with Node's built-in WebSocket: no package to install. It follows a tab a link opens, and records the page only, never the address bar.
+- Each narration line is spoken live with `tts.sh render` and `ffplay`, and logged with its time.
+- [build.py](skills/web-demo-record/build.py) keeps only the windows from a narration line to the next cut, so Claude's thinking time between steps is left out. It mixes the lines in at their times, writes `demo.srt` from the same lines, and renders `demo.mp4` at 1x.
+- After a preview, `speed <factor>` writes a faster copy, with the subtitles kept in step.
+
+Needs Node.js 22 or later, Python 3, FFmpeg, and [text-to-speech](#text-to-speech). Videos go to `Videos\web-demo` in the Windows home, or `WEB_DEMO_DIR`.

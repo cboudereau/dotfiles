@@ -7,6 +7,8 @@
 #                  before a tool call, as the tool starts, so the work is narrated while it runs.
 #   tts.sh say TEXT  speaks TEXT with the same Piper voices, for Claude or a script outside the
 #                  hooks: the one speech engine, so every line sounds the same.
+#   tts.sh render TEXT FILE  writes TEXT to the WAV FILE with the same voices and pace, without
+#                  playing it, for a recorded demo.
 # Each session is silent until a prompt asks, and a mode only applies to its own session:
 #   "piper ..."    any prompt containing the keyword: narrates this turn
 #   "piper on"     narrates every turn of this session
@@ -29,7 +31,7 @@ set -u
 run_dir="${XDG_CACHE_HOME:-$HOME/.cache}/claude-tts"
 mkdir -p "$run_dir"
 # The hooks pass their event on stdin; say takes its text as an argument and reads nothing.
-if [ "${1:-}" = say ]; then input='{"session_id": "say"}'; else input=$(cat); fi
+if [ "${1:-}" = say ] || [ "${1:-}" = render ]; then input='{"session_id": "say"}'; else input=$(cat); fi
 session=$(jq -r '.session_id // "default"' <<<"$input" 2>/dev/null)
 pid_file="$run_dir/claude-tts-pid-$session"
 mode_file="$run_dir/claude-tts-mode-$session"
@@ -97,19 +99,25 @@ detect_lang() {
   if [ "$fr" -gt "$en" ]; then echo fr; else echo en; fi
 }
 
-# Speaks the text in the background, after the speech already playing in this session. A new
-# prompt changes the generation, so lines still queued from the previous turn are dropped.
-say() {
-  local text=$1 voice model gen scale=${CLAUDE_TTS_LENGTH_SCALE:-0.9}
-  command -v piper >/dev/null && command -v ffplay >/dev/null || return
-  [ -n "${text// /}" ] || return
-  if [ "${CLAUDE_TTS_LANG:-$(detect_lang "$text")}" = fr ]; then
+# The Piper model for the text's language; fails when the voice is missing.
+model_for() {
+  local voice
+  if [ "${CLAUDE_TTS_LANG:-$(detect_lang "$1")}" = fr ]; then
     voice=${CLAUDE_TTS_VOICE_FR:-fr_FR-siwis-medium}
   else
     voice=${CLAUDE_TTS_VOICE_EN:-en_GB-alba-medium}
   fi
   model="${CLAUDE_TTS_VOICES_DIR:-$HOME/.local/share/piper}/$voice.onnx"
-  [ -f "$model" ] || return
+  [ -f "$model" ] && printf '%s' "$model"
+}
+
+# Speaks the text in the background, after the speech already playing in this session. A new
+# prompt changes the generation, so lines still queued from the previous turn are dropped.
+say() {
+  local text=$1 model gen scale=${CLAUDE_TTS_LENGTH_SCALE:-0.9}
+  command -v piper >/dev/null && command -v ffplay >/dev/null || return
+  [ -n "${text// /}" ] || return
+  model=$(model_for "$text") || return
   gen=$(cat "$gen_file" 2>/dev/null)
   (
     exec 9>"$lock_file"
@@ -184,6 +192,13 @@ case "${1:-speak}" in
   say)
     [ "${CLAUDE_TTS:-1}" = 0 ] && exit 0
     say "$(printf '%s' "${2:-}" | to_speech)"
+    ;;
+  render)
+    # An explicit request, so CLAUDE_TTS=0 does not silence it; fails when Piper or the voice is missing.
+    text=$(printf '%s' "${2:-}" | to_speech)
+    [ -n "${text// /}" ] && [ -n "${3:-}" ] && command -v piper >/dev/null || exit 1
+    model=$(model_for "$text") || exit 1
+    printf '%s' "$text" | piper -m "$model" --length-scale "${CLAUDE_TTS_LENGTH_SCALE:-0.9}" -f "$3" 2>/dev/null || exit 1
     ;;
   speak)
     [ "${CLAUDE_TTS:-1}" = 0 ] && exit 0
