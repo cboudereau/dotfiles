@@ -111,6 +111,8 @@ echo "Hello, the test is ready." | piper -m ~/.local/share/piper/en_GB-alba-medi
 - `UserPromptSubmit`: `tts.sh prompt` cuts this session's speech when you send a new prompt, switches the session's mode, and marks the turn to be narrated.
 - `PreToolUse`: `tts.sh tool` reads, in a narrated turn, the progress line Claude wrote before each tool, as that tool starts.
 
+`tts.sh say "<text>"` speaks a line with the same voices outside the hooks, for example a greeting during a recorded demo. A narrated turn tells Claude to speak only through it, never through another engine such as the Windows voice, so every line sounds the same.
+
 Every session starts silent. Speech is per session: other Claude sessions stay silent and never cut it. Type in the session:
 
 | Prompt | Effect in this session |

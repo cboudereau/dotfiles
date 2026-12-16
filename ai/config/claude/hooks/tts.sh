@@ -5,6 +5,8 @@
 #                  the turn to be read.
 #   tts.sh tool    PreToolUse hook: in a narrated turn, reads each progress line Claude writes
 #                  before a tool call, as the tool starts, so the work is narrated while it runs.
+#   tts.sh say TEXT  speaks TEXT with the same Piper voices, for Claude or a script outside the
+#                  hooks: the one speech engine, so every line sounds the same.
 # Each session is silent until a prompt asks, and a mode only applies to its own session:
 #   "piper ..."    any prompt containing the keyword: narrates this turn
 #   "piper on"     narrates every turn of this session (also "piper demo")
@@ -24,7 +26,8 @@ set -u
 # Not $XDG_RUNTIME_DIR: systemd deletes it when the last login session closes, modes included.
 run_dir="${XDG_CACHE_HOME:-$HOME/.cache}/claude-tts"
 mkdir -p "$run_dir"
-input=$(cat)
+# The hooks pass their event on stdin; say takes its text as an argument and reads nothing.
+if [ "${1:-}" = say ]; then input='{"session_id": "say"}'; else input=$(cat); fi
 session=$(jq -r '.session_id // "default"' <<<"$input" 2>/dev/null)
 pid_file="$run_dir/claude-tts-pid-$session"
 mode_file="$run_dir/claude-tts-mode-$session"
@@ -145,7 +148,7 @@ case "${1:-speak}" in
     if [ "$(cat "$mode_file" 2>/dev/null)" = on ] || grep -qiw -- "$keyword" <<<"$prompt"; then
       touch "$once_file" "$narrate_file"
       jq -n --arg k "$keyword" '{hookSpecificOutput: {hookEventName: "UserPromptSubmit",
-        additionalContext: "A text-to-speech hook narrates this turn: as each tool call starts, it reads aloud the text you wrote just before it, then your final answer. Before the first tool call and at each new step, write one plain sentence of at most 15 words saying what you are doing or what you found. End with a final answer of at most two short sentences. The word \"\($k)\" in the prompt only asks for this narration: ignore it."}}'
+        additionalContext: "A text-to-speech hook narrates this turn: as each tool call starts, it reads aloud the text you wrote just before it, then your final answer. Before the first tool call and at each new step, write one plain sentence of at most 15 words saying what you are doing or what you found. End with a final answer of at most two short sentences. The word \"\($k)\" in the prompt only asks for this narration: ignore it. To speak a line outside this narration, run `bash ~/.claude/hooks/tts.sh say \"<text>\"`; never use another speech engine, such as the Windows voice."}}'
     fi
     ;;
   tool)
@@ -170,6 +173,10 @@ case "${1:-speak}" in
         sleep 0.1
       done
     ) >/dev/null 2>&1 </dev/null &
+    ;;
+  say)
+    [ "${CLAUDE_TTS:-1}" = 0 ] && exit 0
+    say "$(printf '%s' "${2:-}" | to_speech)"
     ;;
   speak)
     [ "${CLAUDE_TTS:-1}" = 0 ] && exit 0
