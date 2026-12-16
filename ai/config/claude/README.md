@@ -185,7 +185,7 @@ The [web-demo-record skill](skills/web-demo-record/SKILL.md) records a narrated 
 
 - [screencast.mjs](skills/web-demo-record/screencast.mjs) records the page on show as frames over CDP, with Node's built-in WebSocket: no package to install. It follows a tab a link opens, and records the page only, never the address bar.
 - Each narration line is spoken live with `tts.sh render` and `ffplay`, and logged with its time.
-- [build.py](skills/web-demo-record/build.py) keeps only the windows from a narration line to the next cut, so Claude's thinking time between steps is left out. It mixes the lines in at their times, writes `demo.srt` from the same lines, and renders `demo.mp4` at 1x.
+- [build.py](skills/web-demo-record/build.py) keeps only the windows from a narration line to the next cut, so Claude's thinking time between steps is left out. It mixes the lines in at their times and renders `demo.mp4` at 1x. Captions are burned in as short-form videos show them: three words at a time, the spoken word in yellow. Piper gives no word timings, so each line is split at its pauses and the words share each part's time by length. `demo.srt` keeps the full lines (`WEB_DEMO_CAPTIONS=off`: no burned-in captions).
 - After a preview, `speed <factor>` writes a faster copy, with the subtitles kept in step.
 
 Needs Node.js 22 or later, Python 3, FFmpeg, and [text-to-speech](#text-to-speech). Videos go to `Videos\web-demo` in the Windows home, or `WEB_DEMO_DIR`.

@@ -8,7 +8,15 @@ render reads DIR/frames.tsv (written by screencast.mjs) and DIR/events.tsv (writ
 web-demo-record.sh). The video keeps only the windows that open at a narration line (or a show) and
 close at the next cut: the time the agent spends thinking between steps is left out. A window never
 closes before its speech ends.
+
+Captions are burned in the way short-form videos show them: a few words at a time, large and bold,
+the word being spoken highlighted. Piper gives no word timings, so each line is split at its pauses
+(found with silencedetect) and the words of each part share its time by length. DIR/demo.srt holds
+the full lines, also muxed as a subtitle track that is off by default. WEB_DEMO_CAPTIONS=off keeps
+only that track.
 """
+import os
+import re
 import shutil
 import subprocess
 import sys
@@ -16,6 +24,21 @@ from pathlib import Path
 
 TAIL = 0.6  # seconds kept after the last word of a window when the cut came earlier
 FPS = 30
+CHUNK_WORDS = 3  # words on screen at once
+HIGHLIGHT = "&H0000E5FF&"  # the spoken word, in ASS blue-green-red order: yellow
+ASS_HEADER = """[Script Info]
+ScriptType: v4.00+
+PlayResX: 1920
+PlayResY: 1080
+WrapStyle: 2
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Short,Ubuntu Sans,88,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,2,0,1,5,2,2,80,80,120,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+"""
 
 
 def read_tsv(path):
@@ -68,6 +91,73 @@ def write_srt(path, cues):
     path.write_text("\n".join(blocks), encoding="utf-8")
 
 
+def speech_parts(wav):
+    """The spans of a WAV where Piper speaks, between its pauses."""
+    log = subprocess.run(["ffmpeg", "-hide_banner", "-i", str(wav), "-af", "silencedetect=noise=-35dB:d=0.12",
+                          "-f", "null", "-"], capture_output=True, text=True).stderr
+    h, m, sec = re.search(r"Duration: (\d+):(\d+):([\d.]+)", log).groups()
+    duration = int(h) * 3600 + int(m) * 60 + float(sec)
+    marks = [(kind, float(at)) for kind, at in re.findall(r"silence_(start|end): ([\d.]+)", log)]
+    parts, speaking_from = [], 0.0
+    for kind, at in marks:
+        if kind == "start" and at > speaking_from:
+            parts.append((speaking_from, at))
+        elif kind == "end":
+            speaking_from = at
+    if speaking_from < duration and (not marks or marks[-1][0] == "end"):
+        parts.append((speaking_from, duration))
+    return [(a, b) for a, b in parts if b - a > 0.05] or [(0.0, duration)]
+
+
+def word_times(text, wav):
+    """[(start, end, word)] within the line: each phrase gets a span of speech, its words share it by length."""
+    phrases = [p.split() for p in re.findall(r"[^,.;:!?]+[,.;:!?]*", text) if p.split()]
+    parts = speech_parts(wav)
+    # More pauses than phrases: close the shortest pauses first.
+    while len(parts) > len(phrases) > 0:
+        gap = min(range(len(parts) - 1), key=lambda i: parts[i + 1][0] - parts[i][1])
+        parts[gap:gap + 2] = [(parts[gap][0], parts[gap + 1][1])]
+    if len(parts) != len(phrases):
+        phrases, parts = [[w for p in phrases for w in p]], [(parts[0][0], parts[-1][1])]
+    times = []
+    for words, (start, end) in zip(phrases, parts):
+        weights = [len(w) + 2 for w in words]
+        at = start
+        for word, weight in zip(words, weights):
+            step = (end - start) * weight / sum(weights)
+            times.append((at, at + step, word))
+            at += step
+    return times
+
+
+def ass_time(seconds):
+    cs = round(seconds * 100)
+    return f"{cs // 360000}:{cs // 6000 % 60:02}:{cs // 100 % 60:02}.{cs % 100:02}"
+
+
+def ass_events(line_start, times, line_end):
+    """One event per word: its chunk on screen, the word itself highlighted. Times are within the line."""
+    clean = lambda w: w.replace("\\", "").replace("{", "(").replace("}", ")")
+    chunks, chunk = [], []
+    for item in times:
+        chunk.append(item)
+        if len(chunk) == CHUNK_WORDS or re.search(r"[,.;:!?]$", item[2]):
+            chunks.append(chunk)
+            chunk = []
+    if chunk:
+        chunks.append(chunk)
+    events = []
+    for n, chunk in enumerate(chunks):
+        chunk_end = chunks[n + 1][0][0] if n + 1 < len(chunks) else line_end
+        for i, (start, _, _) in enumerate(chunk):
+            end = chunk[i + 1][0] if i + 1 < len(chunk) else chunk_end
+            words = [f"{{\\c{HIGHLIGHT}\\fscx108\\fscy108}}{clean(w)}{{\\r}}" if j == i else clean(w)
+                     for j, (_, _, w) in enumerate(chunk)]
+            events.append(f"Dialogue: 0,{ass_time(line_start + start)},{ass_time(line_start + end)},Short,,0,0,0,,"
+                          + " ".join(words))
+    return events
+
+
 def concat_list(frames, windows, directory):
     """An ffmpeg concat list: in each window, the frame on show at its start, then each new one."""
     entries = []
@@ -93,7 +183,7 @@ def render(directory):
     total = sum(end - start for start, end in windows)
     (directory / "frames.txt").write_text(concat_list(frames, windows, directory), encoding="utf-8")
 
-    cues, inputs, delays = [], [], []
+    cues, inputs, delays, captions = [], [], [], []
     for at, duration, wav, text in lines:
         out = to_output(at, windows)
         if out is None:
@@ -101,11 +191,15 @@ def render(directory):
         cues.append((out, min(out + duration, total), text))
         inputs += ["-i", str(directory / wav)]
         delays.append(round(out * 1000))
+        captions += ass_events(out, word_times(text, directory / wav), min(duration, total - out))
     write_srt(directory / "demo.srt", cues)
+    burn = os.environ.get("WEB_DEMO_CAPTIONS", "shorts") != "off" and captions
+    if burn:
+        (directory / "demo.ass").write_text(ASS_HEADER + "\n".join(captions) + "\n", encoding="utf-8")
 
     width, height = 1920, 1080
     video = (f"[0:v]fps={FPS},scale={width}:{height}:force_original_aspect_ratio=decrease,"
-             f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=white,format=yuv420p[v]")
+             f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=white,{'ass=demo.ass,' if burn else ''}format=yuv420p[v]")
     graph = [video]
     if delays:
         for n, delay in enumerate(delays, 1):
@@ -120,9 +214,10 @@ def render(directory):
     if delays:
         command += ["-map", "[a]", "-c:a", "aac", "-b:a", "160k"]
     command += ["-map", f"{subtitles}:s", "-c:s", "mov_text", "-metadata:s:s:0", "language=und",
-                "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-t", f"{total:.3f}",
-                "-movflags", "+faststart", str(directory / "demo.mp4")]
-    subprocess.run(command, check=True)
+                "-disposition:s:0", "0", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+                "-t", f"{total:.3f}", "-movflags", "+faststart", str(directory / "demo.mp4")]
+    # The ass filter reads demo.ass from the working folder: no path to escape in the filter graph.
+    subprocess.run(command, check=True, cwd=directory)
     print(f"{directory / 'demo.mp4'}\t{total:.1f} s\t{len(cues)} narration lines\t{len(windows)} windows")
 
 
@@ -147,7 +242,7 @@ def speed(directory, factor):
     subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(source),
                     "-i", str(out.with_suffix(".srt")),
                     "-filter_complex", f"[0:v]setpts=PTS/{rate}[v];[0:a]atempo={rate}[a]",
-                    "-map", "[v]", "-map", "[a]", "-map", "1:s", "-c:s", "mov_text",
+                    "-map", "[v]", "-map", "[a]", "-map", "1:s", "-c:s", "mov_text", "-disposition:s:0", "0",
                     "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-c:a", "aac", "-b:a", "160k",
                     "-movflags", "+faststart", str(out)], check=True)
     print(out)

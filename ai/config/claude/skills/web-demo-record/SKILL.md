@@ -6,7 +6,7 @@ allowed-tools: Bash(bash ~/.claude/skills/web-demo-record/web-demo-record.sh *)
 
 # Web demo record
 
-The script records the page on show in the debug Chrome, frame by frame, over the Chrome DevTools Protocol. Each narration line is spoken live by Piper, then mixed into the video at the moment it was spoken, with subtitles from the same lines. Only the windows between a `say` and the next `cut` reach the video, so the time you spend thinking between steps is left out.
+The script records the page on show in the debug Chrome, frame by frame, over the Chrome DevTools Protocol. Each narration line is spoken live by Piper, then mixed into the video at the moment it was spoken. Captions are burned in as short-form videos show them: three words at a time, large and bold, the spoken word in yellow. `demo.srt` keeps the full lines, also muxed as a subtitle track that is off by default; `WEB_DEMO_CAPTIONS=off` keeps only that track. Only the windows between a `say` and the next `cut` reach the video, so the time you spend thinking between steps is left out.
 
 ```bash
 d=~/.claude/skills/web-demo-record/web-demo-record.sh
