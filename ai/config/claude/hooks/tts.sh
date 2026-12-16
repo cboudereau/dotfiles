@@ -11,7 +11,7 @@
 #   "piper ..."    any prompt containing the keyword: narrates this turn
 #   "piper on"     narrates every turn of this session
 #   "piper demo"   narrates every turn for an audience: Claude introduces the scenario, says why
-#                  each step matters, and says goodbye at the end; the voice is slower
+#                  each step matters, and says goodbye at the end
 #   "piper off"    back to silent (also "piper stop")
 # A command may start a longer prompt ("piper stop, continue"): the rest goes to Claude. A prompt
 # that is only a command is handled here and never reaches Claude.
@@ -22,7 +22,6 @@
 #   CLAUDE_TTS_VOICE_EN/_FR      Piper voice (default en_GB-alba-medium, fr_FR-siwis-medium)
 #   CLAUDE_TTS_VOICES_DIR        where the voices live (default ~/.local/share/piper)
 #   CLAUDE_TTS_LENGTH_SCALE      speech duration, lower is faster (default 0.9)
-#   CLAUDE_TTS_DEMO_LENGTH_SCALE the same in demo mode (default 1.05)
 #   CLAUDE_TTS_MAX_CHARS         longest text read aloud (default 1000)
 set -u
 
@@ -102,7 +101,6 @@ detect_lang() {
 # prompt changes the generation, so lines still queued from the previous turn are dropped.
 say() {
   local text=$1 voice model gen scale=${CLAUDE_TTS_LENGTH_SCALE:-0.9}
-  [ "$(cat "$mode_file" 2>/dev/null)" = demo ] && scale=${CLAUDE_TTS_DEMO_LENGTH_SCALE:-1.05}
   command -v piper >/dev/null && command -v ffplay >/dev/null || return
   [ -n "${text// /}" ] || return
   if [ "${CLAUDE_TTS_LANG:-$(detect_lang "$text")}" = fr ]; then
