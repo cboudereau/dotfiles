@@ -9,12 +9,13 @@ web-demo-record.sh). The video keeps only the windows that open at a narration l
 close at the next cut: the time the agent spends thinking between steps is left out. A window never
 closes before its speech ends.
 
-Captions are burned in the way short-form videos show them: a few words at a time, large and bold,
-the word being spoken highlighted. Piper gives no word timings, so each line is split at its pauses
-(found with silencedetect) and the words of each part share its time by length. DIR/transcript.srt
-holds the full lines: not demo.srt, which a player loads beside demo.mp4 and shows on top of the
-burned-in captions. For the same reason the captions file is captions.ass, deleted once burned in. WEB_DEMO_CAPTIONS=off burns nothing and writes demo.srt instead, also muxed as a
-subtitle track.
+Captions are burned in the way short-form videos show them: a phrase at a time on up to two lines,
+white and bold, the word being spoken in white on a red box. Piper gives no word timings, so each
+line is split at its pauses (found with silencedetect) and the words of each part share its time by
+length. DIR/transcript.srt holds the full lines: not demo.srt, which a player loads beside demo.mp4
+and shows on top of the burned-in captions. For the same reason the captions file is captions.ass,
+deleted once burned in. WEB_DEMO_CAPTIONS=off burns nothing and writes demo.srt instead, also muxed
+as a subtitle track.
 """
 import os
 import re
@@ -25,17 +26,20 @@ from pathlib import Path
 
 TAIL = 0.6  # seconds kept after the last word of a window when the cut came earlier
 FPS = 30
-CHUNK_WORDS = 3  # words on screen at once
-HIGHLIGHT = "&H0000E5FF&"  # the spoken word, in ASS blue-green-red order: yellow
+CHUNK_WORDS = 6  # most words on screen at once
+# Two layers draw the same phrase at the same place: Text in white with a thin dark outline, legible on
+# a white page; Box draws only the spoken word, on an opaque red box (BorderStyle 3); the rest of the
+# phrase keeps its place with transparent text and no box (border 0). Colours are in ASS order, alpha-blue-green-red: the box is #E0302A.
 ASS_HEADER = """[Script Info]
 ScriptType: v4.00+
 PlayResX: 1920
 PlayResY: 1080
-WrapStyle: 2
+WrapStyle: 0
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Short,Ubuntu Sans,88,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,2,0,1,5,2,2,80,80,120,1
+Style: Text,Ubuntu Sans,68,&H00FFFFFF,&H00FFFFFF,&H00202020,&H80000000,-1,0,0,0,100,100,0,0,1,3,2,2,460,460,120,1
+Style: Box,Ubuntu Sans,68,&H00FFFFFF,&H00FFFFFF,&H002A30E0,&H00000000,-1,0,0,0,100,100,0,0,3,7,0,2,460,460,120,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -137,25 +141,40 @@ def ass_time(seconds):
 
 
 def ass_events(line_start, times, line_end):
-    """One event per word: its chunk on screen, the word itself highlighted. Times are within the line."""
+    """Per word: its phrase on screen, and the word itself on the red box. Times are within the line."""
     clean = lambda w: w.replace("\\", "").replace("{", "(").replace("}", ")")
-    chunks, chunk = [], []
+    # Phrases end at punctuation. Short ones join while they fit and no sentence ends between them;
+    # long ones split into equal parts, so no part is left with one or two words.
+    phrases, phrase = [], []
     for item in times:
-        chunk.append(item)
-        if len(chunk) == CHUNK_WORDS or re.search(r"[,.;:!?]$", item[2]):
-            chunks.append(chunk)
-            chunk = []
-    if chunk:
-        chunks.append(chunk)
+        phrase.append(item)
+        if re.search(r"[,.;:!?]$", item[2]):
+            phrases.append(phrase)
+            phrase = []
+    if phrase:
+        phrases.append(phrase)
+    joined = []
+    for phrase in phrases:
+        if joined and len(joined[-1]) + len(phrase) <= CHUNK_WORDS and not re.search(r"[.!?]$", joined[-1][-1][2]):
+            joined[-1] = joined[-1] + phrase
+        else:
+            joined.append(phrase)
+    chunks = []
+    for phrase in joined:
+        parts = -(-len(phrase) // CHUNK_WORDS)
+        size = -(-len(phrase) // parts)
+        chunks += [phrase[k:k + size] for k in range(0, len(phrase), size)]
     events = []
     for n, chunk in enumerate(chunks):
         chunk_end = chunks[n + 1][0][0] if n + 1 < len(chunks) else line_end
+        phrase = " ".join(clean(w) for _, _, w in chunk)
         for i, (start, _, _) in enumerate(chunk):
             end = chunk[i + 1][0] if i + 1 < len(chunk) else chunk_end
-            words = [f"{{\\c{HIGHLIGHT}\\fscx108\\fscy108}}{clean(w)}{{\\r}}" if j == i else clean(w)
-                     for j, (_, _, w) in enumerate(chunk)]
-            events.append(f"Dialogue: 0,{ass_time(line_start + start)},{ass_time(line_start + end)},Short,,0,0,0,,"
-                          + " ".join(words))
+            span = f"{ass_time(line_start + start)},{ass_time(line_start + end)}"
+            boxed = " ".join(f"{{\\1a&H00&\\bord7}}{clean(w)}{{\\1a&HFF&\\bord0}}" if j == i else clean(w)
+                             for j, (_, _, w) in enumerate(chunk))
+            events.append(f"Dialogue: 0,{span},Text,,0,0,0,,{phrase}")
+            events.append(f"Dialogue: 1,{span},Box,,0,0,0,,{{\\1a&HFF&\\bord0}}{boxed}")
     return events
 
 
