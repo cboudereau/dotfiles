@@ -6,7 +6,7 @@ allowed-tools: Bash(bash ~/.claude/skills/web-demo-record/web-demo-record.sh *)
 
 # Web demo record
 
-The script records the page on show in the debug Chrome, frame by frame, over the Chrome DevTools Protocol. Each narration line is spoken live by Piper, then mixed into the video at the moment it was spoken. Captions are burned in as short-form videos show them: three words at a time, large and bold, the spoken word in yellow. `demo.srt` keeps the full lines, also muxed as a subtitle track that is off by default; `WEB_DEMO_CAPTIONS=off` keeps only that track. Only the windows between a `say` and the next `cut` reach the video, so the time you spend thinking between steps is left out.
+The script records the page on show in the debug Chrome, frame by frame, over the Chrome DevTools Protocol. Each narration line is spoken live by Piper, then mixed into the video at the moment it was spoken. Captions are burned in as short-form videos show them: three words at a time, large and bold, the spoken word in yellow. `transcript.srt` keeps the full lines; it is not named `demo.srt`, which a player would load and show on top of the captions. `WEB_DEMO_CAPTIONS=off` burns nothing and writes `demo.srt` instead. Only the windows between a `say` and the next `cut` reach the video, so the time you spend thinking between steps is left out.
 
 ```bash
 d=~/.claude/skills/web-demo-record/web-demo-record.sh
@@ -22,10 +22,10 @@ d=~/.claude/skills/web-demo-record/web-demo-record.sh
    - Do the step with the Playwright MCP tools.
    - `bash $d cut` once the result shows. Run `bash $d show 3` first when the audience needs longer to read it.
 5. A link that opens a tab is followed by the recorder. After `browser_tabs` selects another tab, run `bash $d focus <part of its URL>`.
-6. `bash $d say "<goodbye>"`, then `bash $d stop`. It renders `demo.mp4` and `demo.srt` at 1x and prints the path, the length, and the number of lines.
+6. `bash $d say "<goodbye>"`, then `bash $d stop`. It renders `demo.mp4` and `transcript.srt` at 1x and prints the path, the length, and the number of lines.
 7. Preview: run `bash $d open`, then ask the user which speed to keep: 1x, 1.25x, 1.5x, or another factor. They may also ask to record again.
 8. For any speed other than 1x, run `bash $d speed <factor>`, then `bash $d open "demo x<factor>.mp4"`.
-9. Once the user accepts the video, run `bash $d clean`: it keeps the videos and subtitles, and deletes the frames and the narration files.
+9. Once the user accepts the video, run `bash $d clean`: it keeps the videos and transcripts, and deletes the frames and the narration files.
 
 ## Rules
 

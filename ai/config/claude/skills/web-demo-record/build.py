@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Turns a recorded web demo into a video with its narration and subtitles.
 
-  build.py render DIR          DIR/demo.mp4 and DIR/demo.srt, at 1x
-  build.py speed DIR FACTOR    DIR/demo x<FACTOR>.mp4 and .srt, from DIR/demo.mp4
+  build.py render DIR          DIR/demo.mp4 and its transcript, at 1x
+  build.py speed DIR FACTOR    DIR/demo x<FACTOR>.mp4 and its transcript, from DIR/demo.mp4
 
 render reads DIR/frames.tsv (written by screencast.mjs) and DIR/events.tsv (written by
 web-demo-record.sh). The video keeps only the windows that open at a narration line (or a show) and
@@ -11,9 +11,10 @@ closes before its speech ends.
 
 Captions are burned in the way short-form videos show them: a few words at a time, large and bold,
 the word being spoken highlighted. Piper gives no word timings, so each line is split at its pauses
-(found with silencedetect) and the words of each part share its time by length. DIR/demo.srt holds
-the full lines, also muxed as a subtitle track that is off by default. WEB_DEMO_CAPTIONS=off keeps
-only that track.
+(found with silencedetect) and the words of each part share its time by length. DIR/transcript.srt
+holds the full lines: not demo.srt, which a player loads beside demo.mp4 and shows on top of the
+burned-in captions. WEB_DEMO_CAPTIONS=off burns nothing and writes demo.srt instead, also muxed as a
+subtitle track.
 """
 import os
 import re
@@ -192,8 +193,11 @@ def render(directory):
         inputs += ["-i", str(directory / wav)]
         delays.append(round(out * 1000))
         captions += ass_events(out, word_times(text, directory / wav), min(duration, total - out))
-    write_srt(directory / "demo.srt", cues)
-    burn = os.environ.get("WEB_DEMO_CAPTIONS", "shorts") != "off" and captions
+    burn = os.environ.get("WEB_DEMO_CAPTIONS", "shorts") != "off" and bool(captions)
+    transcript = directory / ("transcript.srt" if burn else "demo.srt")
+    for stale in ("transcript.srt", "demo.srt"):
+        (directory / stale).unlink(missing_ok=True)
+    write_srt(transcript, cues)
     if burn:
         (directory / "demo.ass").write_text(ASS_HEADER + "\n".join(captions) + "\n", encoding="utf-8")
 
@@ -206,15 +210,16 @@ def render(directory):
             graph.append(f"[{n}:a]aresample=48000,adelay={delay}:all=1[a{n}]")
         mix = "".join(f"[a{n}]" for n in range(1, len(delays) + 1))
         graph.append(f"{mix}amix=inputs={len(delays)}:normalize=0:duration=longest,apad[a]")
-    subtitles = len(delays) + 1
     command = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
-               "-f", "concat", "-safe", "0", "-i", str(directory / "frames.txt"), *inputs,
-               "-i", str(directory / "demo.srt"),
-               "-filter_complex", ";".join(graph), "-map", "[v]"]
+               "-f", "concat", "-safe", "0", "-i", str(directory / "frames.txt"), *inputs]
+    if not burn:
+        command += ["-i", str(transcript)]
+    command += ["-filter_complex", ";".join(graph), "-map", "[v]"]
     if delays:
         command += ["-map", "[a]", "-c:a", "aac", "-b:a", "160k"]
-    command += ["-map", f"{subtitles}:s", "-c:s", "mov_text", "-metadata:s:s:0", "language=und",
-                "-disposition:s:0", "0", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+    if not burn:
+        command += ["-map", f"{len(delays) + 1}:s", "-c:s", "mov_text", "-metadata:s:s:0", "language=und"]
+    command += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
                 "-t", f"{total:.3f}", "-movflags", "+faststart", str(directory / "demo.mp4")]
     # The ass filter reads demo.ass from the working folder: no path to escape in the filter graph.
     subprocess.run(command, check=True, cwd=directory)
@@ -227,24 +232,30 @@ def speed(directory, factor):
         sys.exit("the speed factor must be between 0.5 and 4")
     label = f"{rate:g}"
     source, out = directory / "demo.mp4", directory / f"demo x{label}.mp4"
+    burned = (directory / "transcript.srt").exists()
+    transcript = directory / ("transcript.srt" if burned else "demo.srt")
+    target = directory / (f"transcript x{label}.srt" if burned else f"demo x{label}.srt")
     if rate == 1:
         shutil.copyfile(source, out)
-        shutil.copyfile(directory / "demo.srt", out.with_suffix(".srt"))
+        shutil.copyfile(transcript, target)
         print(out)
         return
     cues = []
-    for block in (directory / "demo.srt").read_text(encoding="utf-8").strip().split("\n\n"):
+    for block in transcript.read_text(encoding="utf-8").strip().split("\n\n"):
         _, times, *text = block.splitlines()
         a, b = (sum(float(x) * m for x, m in zip(t.replace(",", ".").split(":"), (3600, 60, 1)))
                 for t in times.split(" --> "))
         cues.append((a / rate, b / rate, "\n".join(text)))
-    write_srt(out.with_suffix(".srt"), cues)
-    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(source),
-                    "-i", str(out.with_suffix(".srt")),
-                    "-filter_complex", f"[0:v]setpts=PTS/{rate}[v];[0:a]atempo={rate}[a]",
-                    "-map", "[v]", "-map", "[a]", "-map", "1:s", "-c:s", "mov_text", "-disposition:s:0", "0",
-                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-c:a", "aac", "-b:a", "160k",
-                    "-movflags", "+faststart", str(out)], check=True)
+    write_srt(target, cues)
+    command = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(source)]
+    if not burned:
+        command += ["-i", str(target)]
+    command += ["-filter_complex", f"[0:v]setpts=PTS/{rate}[v];[0:a]atempo={rate}[a]", "-map", "[v]", "-map", "[a]"]
+    if not burned:
+        command += ["-map", "1:s", "-c:s", "mov_text"]
+    command += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-c:a", "aac", "-b:a", "160k",
+                "-movflags", "+faststart", str(out)]
+    subprocess.run(command, check=True)
     print(out)
 
 
