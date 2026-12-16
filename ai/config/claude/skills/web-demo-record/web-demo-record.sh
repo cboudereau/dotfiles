@@ -135,7 +135,7 @@ case "${1:-}" in
     dir=$(demo)
     alive "$dir/recorder.pid" && die "the recorder still runs: stop it first"
     rm -rf "$dir/frames" "$dir/narration" "$dir/frames.tsv" "$dir/frames.txt" "$dir/events.tsv" \
-      "$dir/recorder.log" "$dir/speech.pid" "$dir/focus" "$dir/demo.ass"
+      "$dir/recorder.log" "$dir/speech.pid" "$dir/focus"
     rm -f "$state/current"
     ls "$dir"
     ;;

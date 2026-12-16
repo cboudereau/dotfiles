@@ -13,7 +13,7 @@ Captions are burned in the way short-form videos show them: a few words at a tim
 the word being spoken highlighted. Piper gives no word timings, so each line is split at its pauses
 (found with silencedetect) and the words of each part share its time by length. DIR/transcript.srt
 holds the full lines: not demo.srt, which a player loads beside demo.mp4 and shows on top of the
-burned-in captions. WEB_DEMO_CAPTIONS=off burns nothing and writes demo.srt instead, also muxed as a
+burned-in captions. For the same reason the captions file is captions.ass, deleted once burned in. WEB_DEMO_CAPTIONS=off burns nothing and writes demo.srt instead, also muxed as a
 subtitle track.
 """
 import os
@@ -199,11 +199,11 @@ def render(directory):
         (directory / stale).unlink(missing_ok=True)
     write_srt(transcript, cues)
     if burn:
-        (directory / "demo.ass").write_text(ASS_HEADER + "\n".join(captions) + "\n", encoding="utf-8")
+        (directory / "captions.ass").write_text(ASS_HEADER + "\n".join(captions) + "\n", encoding="utf-8")
 
     width, height = 1920, 1080
     video = (f"[0:v]fps={FPS},scale={width}:{height}:force_original_aspect_ratio=decrease,"
-             f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=white,{'ass=demo.ass,' if burn else ''}format=yuv420p[v]")
+             f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=white,{'ass=captions.ass,' if burn else ''}format=yuv420p[v]")
     graph = [video]
     if delays:
         for n, delay in enumerate(delays, 1):
@@ -221,8 +221,9 @@ def render(directory):
         command += ["-map", f"{len(delays) + 1}:s", "-c:s", "mov_text", "-metadata:s:s:0", "language=und"]
     command += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
                 "-t", f"{total:.3f}", "-movflags", "+faststart", str(directory / "demo.mp4")]
-    # The ass filter reads demo.ass from the working folder: no path to escape in the filter graph.
+    # The ass filter reads captions.ass from the working folder: no path to escape in the filter graph.
     subprocess.run(command, check=True, cwd=directory)
+    (directory / "captions.ass").unlink(missing_ok=True)
     print(f"{directory / 'demo.mp4'}\t{total:.1f} s\t{len(cues)} narration lines\t{len(windows)} windows")
 
 
