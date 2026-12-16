@@ -10,7 +10,7 @@ close at the next cut: the time the agent spends thinking between steps is left 
 closes before its speech ends.
 
 Captions are burned in the way short-form videos show them: a few words at a time, in the
-narration's own case, white in a condensed extra-bold font, the word being spoken in cyan. Piper gives no word timings, so each
+narration's own case, white in a condensed extra-bold font, the word being spoken in yellow. Piper gives no word timings, so each
 line is split at its pauses (found with silencedetect) and the words of each part share its time by
 length. DIR/transcript.srt holds the full lines: not demo.srt, which a player loads beside demo.mp4
 and shows on top of the burned-in captions. For the same reason the captions file is captions.ass,
@@ -27,7 +27,7 @@ from pathlib import Path
 TAIL = 0.6  # seconds kept after the last word of a window when the cut came earlier
 FPS = 30
 CHUNK_WORDS = 4  # most words on screen at once
-CYAN = "&HF0D040&"  # the spoken word, #40D0F0 in ASS order, blue-green-red
+YELLOW = "&H00C8FF&"  # the spoken word, #FFC800 in ASS order, blue-green-red
 ASS_HEADER = """[Script Info]
 ScriptType: v4.00+
 PlayResX: 1920
@@ -172,9 +172,9 @@ def caption_steps(line_start, times, line_end):
 
 
 def ass_events(steps):
-    """One event per word: its phrase in white, the spoken word in cyan."""
+    """One event per word: its phrase in white, the spoken word in yellow."""
     return [f"Dialogue: 0,{span},Short,,0,0,0,,{{\\blur0.6}}"
-            + " ".join(f"{{\\c{CYAN}}}{w}{{\\c&HFFFFFF&}}" if j == i else w for j, w in enumerate(words))
+            + " ".join(f"{{\\c{YELLOW}}}{w}{{\\c&HFFFFFF&}}" if j == i else w for j, w in enumerate(words))
             for span, _, words, i in steps]
 
 
