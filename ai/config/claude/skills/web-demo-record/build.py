@@ -9,8 +9,8 @@ web-demo-record.sh). The video keeps only the windows that open at a narration l
 close at the next cut: the time the agent spends thinking between steps is left out. A window never
 closes before its speech ends.
 
-Captions are burned in the way short-form videos show them: a few words at a time, in upper case,
-white in a condensed extra-bold font, the word being spoken in cyan. Piper gives no word timings, so each
+Captions are burned in the way short-form videos show them: a few words at a time, in the
+narration's own case, white in a condensed extra-bold font, the word being spoken in cyan. Piper gives no word timings, so each
 line is split at its pauses (found with silencedetect) and the words of each part share its time by
 length. DIR/transcript.srt holds the full lines: not demo.srt, which a player loads beside demo.mp4
 and shows on top of the burned-in captions. For the same reason the captions file is captions.ass,
@@ -164,7 +164,7 @@ def caption_steps(line_start, times, line_end):
     steps = []
     for n, chunk in enumerate(chunks):
         chunk_end = chunks[n + 1][0][0] if n + 1 < len(chunks) else line_end
-        words = [clean(w).upper() for _, _, w in chunk]
+        words = [clean(w) for _, _, w in chunk]
         for i, (start, _, _) in enumerate(chunk):
             end = chunk[i + 1][0] if i + 1 < len(chunk) else chunk_end
             steps.append((f"{ass_time(line_start + start)},{ass_time(line_start + end)}", " ".join(words), words, i))
