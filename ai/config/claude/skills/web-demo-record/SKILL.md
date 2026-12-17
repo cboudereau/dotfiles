@@ -1,6 +1,7 @@
 ---
 name: web-demo-record
 description: Record a narrated video of a web demo driven in the debug Chrome, with Piper narration mixed in and subtitles, then preview it and pick the speed. Use when the user asks to record a demo, make a demo video, record a walkthrough with the voice or TTS, or says "web demo record".
+compatibility: "Linux under WSL2 only: it records the Windows Chrome that the chrome-debug skill starts, saves to the Windows Videos folder, and plays videos in the Windows player. Needs Node 22, Python 3, FFmpeg, and the Piper hook (hooks/tts.sh). Not for Linux without WSL, macOS, or native Windows."
 allowed-tools: Bash(bash ~/.claude/skills/web-demo-record/web-demo-record.sh *)
 ---
 

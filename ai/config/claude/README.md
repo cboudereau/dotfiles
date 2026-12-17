@@ -9,6 +9,18 @@ References:
 This folder mirrors `~/.claude/`. Skills ship as the [ni plugin](https://github.com/itsaspacestation/natural-intelligence), installed from the [itsaspacestation marketplace](https://github.com/itsaspacestation/claude-marketplace) and loaded as `ni:<skill>`.
 
 ## system requirements
+Only Linux is supported: Ubuntu, either on its own or under WSL2. macOS and native Windows are not supported yet.
+
+| Part | Linux | Linux under WSL2 |
+|---|---|---|
+| settings, status line, ni plugin | yes | yes |
+| voice mode and the Piper hook ([tts.sh](hooks/tts.sh)) | yes | yes |
+| Playwright MCP | yes, launches its own Chrome | yes, drives the Windows Chrome |
+| [chrome-debug](skills/chrome-debug/SKILL.md) skill | no | yes |
+| [web-demo-record](skills/web-demo-record/SKILL.md) skill | no | yes |
+
+Each skill states its platform in the `compatibility` field of its `SKILL.md` frontmatter.
+
 Pick your platform, then continue with [install](#install).
 
 ### linux
