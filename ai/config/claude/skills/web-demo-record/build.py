@@ -16,6 +16,12 @@ length. DIR/transcript.srt holds the full lines: not demo.srt, which a player lo
 and shows on top of the burned-in captions. For the same reason the captions file is captions.ass,
 deleted once burned in. WEB_DEMO_CAPTIONS=off burns nothing and writes demo.srt instead, also muxed
 as a subtitle track.
+
+Silences longer than FF_MIN_SPAN seconds inside a window play fast, with a fast-forward badge in
+the top-right corner: an action the agent does without speaking (typing a card, waiting for a page)
+stays visible but takes a moment. Each silence keeps FF_MARGIN seconds at normal speed on both sides
+and plays at FF_MIN_FACTOR or faster, so that it lasts about FF_TARGET seconds, never past
+FF_MAX_FACTOR. WEB_DEMO_FASTFORWARD=off keeps every silence at normal speed.
 """
 import os
 import re
@@ -28,6 +34,14 @@ TAIL = 0.6  # seconds kept after the last word of a window when the cut came ear
 FPS = 30
 CHUNK_WORDS = 4  # most words on screen at once
 YELLOW = "&H00C8FF&"  # the spoken word, #FFC800 in ASS order, blue-green-red
+FF_MIN_SPAN = 5  # shortest silence played fast, margins included: a shorter one would flash the badge
+FF_MARGIN = 0.5  # seconds at normal speed after the speech ends and before it starts again
+FF_MIN_FACTOR = 4
+FF_MAX_FACTOR = 16
+FF_TARGET = 2.5  # seconds a long silence lasts once fast
+# Two triangles, in ASS drawing units: the fast-forward sign.
+FF_SIGN = "m 0 0 l 26 18 l 0 36 m 26 0 l 52 18 l 26 36"
+BADGE_RIGHT, BADGE_TOP, BADGE_HEIGHT, BADGE_PAD = 1860, 40, 76, 26
 ASS_HEADER = """[Script Info]
 ScriptType: v4.00+
 PlayResX: 1920
@@ -37,6 +51,7 @@ WrapStyle: 0
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Short,Ubuntu Sans Condensed ExtraBold,84,&H00FFFFFF,&H00FFFFFF,&H00181818,&HA0000000,0,0,0,0,100,100,1,0,1,2,3,2,200,200,120,1
+Style: Badge,Ubuntu Sans Condensed ExtraBold,52,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -81,6 +96,55 @@ def to_output(at, windows):
             return elapsed + at - start
         elapsed += end - start
     return None
+
+
+def fast_spans(speech, total):
+    """[(start, end, factor)] in the 1x video: the silences between speech spans, played fast."""
+    if os.environ.get("WEB_DEMO_FASTFORWARD", "on") == "off":
+        return []
+    spans, at = [], 0.0
+    for start, end in sorted(speech) + [(total + FF_MARGIN, total + FF_MARGIN)]:
+        a, b = at + (FF_MARGIN if at > 0 else 0), start - FF_MARGIN
+        if b - a >= FF_MIN_SPAN - 2 * FF_MARGIN and start - at >= FF_MIN_SPAN:
+            factor = min(FF_MAX_FACTOR, max(FF_MIN_FACTOR, round((b - a) / FF_TARGET)))
+            spans.append((a, min(b, total), factor))
+        at = max(at, end)
+    return spans
+
+
+def time_map(spans):
+    """The final time of a moment of the 1x video, once the fast spans are shrunk."""
+    def final(t):
+        saved = 0.0
+        for a, b, factor in spans:
+            if t <= a:
+                break
+            saved += (min(t, b) - a) * (1 - 1 / factor)
+        return t - saved
+    return final
+
+
+def pill(width, height):
+    """A rounded rectangle as an ASS drawing, its corners half the height."""
+    r, c = height / 2, height / 2 * 0.448  # c: from the corner to the bezier control point
+    w, h = width, height
+    return (f"m {r} 0 l {w - r} 0 b {w - c} 0 {w} {c} {w} {r} b {w} {h - c} {w - c} {h} {w - r} {h} "
+            f"l {r} {h} b {c} {h} 0 {h - c} 0 {r} b 0 {c} {c} 0 {r} 0")
+
+
+def badge_events(spans, final):
+    """Per fast span, top right: a dark pill, then the fast-forward sign and its factor on it."""
+    events = []
+    for a, b, factor in spans:
+        label = f"\u00d7{factor}"
+        width = BADGE_PAD + 52 + 14 + 24 * len(label) + BADGE_PAD  # sign, gap and label in a condensed font
+        left, middle = BADGE_RIGHT - width, BADGE_TOP + BADGE_HEIGHT / 2
+        span = f"{ass_time(final(a))},{ass_time(final(b))}"
+        events.append(f"Dialogue: 1,{span},Badge,,0,0,0,,{{\\an7\\pos({left},{BADGE_TOP})\\1c&H000000&\\1a&H40&\\p1}}"
+                      f"{pill(width, BADGE_HEIGHT)}")
+        events.append(f"Dialogue: 2,{span},Badge,,0,0,0,,{{\\an4\\pos({left + BADGE_PAD},{middle:g})\\blur0.4}}"
+                      f"{{\\p1}}{FF_SIGN}{{\\p0}}\\h{label}")
+    return events
 
 
 def srt_time(seconds):
@@ -178,16 +242,20 @@ def ass_events(steps):
             for span, _, words, i in steps]
 
 
-def concat_list(frames, windows, directory):
-    """An ffmpeg concat list: in each window, the frame on show at its start, then each new one."""
-    entries = []
+def concat_list(frames, windows, directory, final):
+    """An ffmpeg concat list: in each window, the frame on show at its start, then each new one.
+    Each frame lasts from its final start to its final end, so the fast spans play fast."""
+    entries, elapsed = [], 0.0
     for start, end in windows:
         shown = [f for f in frames if f[0] <= start][-1:] or frames[:1]
         inside = [f for f in frames if start < f[0] < end]
         sequence = [(start, shown[0][1])] + inside if shown else inside
         for (at, name), following in zip(sequence, sequence[1:] + [(end, None)]):
             if following[0] - at > 0:
-                entries.append((directory / "frames" / name, following[0] - at))
+                length = final(elapsed + following[0] - at) - final(elapsed)
+                if length > 0.0005:
+                    entries.append((directory / "frames" / name, length))
+                elapsed += following[0] - at
     if not entries:
         sys.exit("no frame was recorded: is the debug Chrome showing a page?")
     quote = lambda p: "'" + str(p).replace("'", "'\\''") + "'"
@@ -200,30 +268,36 @@ def render(directory):
     windows, lines = windows_and_lines(read_tsv(directory / "events.tsv"))
     if not windows:
         sys.exit("nothing to render: no narration line or show was recorded")
-    total = sum(end - start for start, end in windows)
-    (directory / "frames.txt").write_text(concat_list(frames, windows, directory), encoding="utf-8")
+    at_1x = sum(end - start for start, end in windows)
+    speech = [(out, out + duration) for out, duration in
+              ((to_output(at, windows), duration) for at, duration, _, _ in lines) if out is not None]
+    spans = fast_spans(speech, at_1x)
+    final = time_map(spans)
+    total = final(at_1x)
+    (directory / "frames.txt").write_text(concat_list(frames, windows, directory, final), encoding="utf-8")
 
     cues, inputs, delays, steps = [], [], [], []
     for at, duration, wav, text in lines:
         out = to_output(at, windows)
         if out is None:
             continue
+        out = final(out)  # speech never plays fast: only its start moves
         cues.append((out, min(out + duration, total), text))
         inputs += ["-i", str(directory / wav)]
         delays.append(round(out * 1000))
         steps += caption_steps(out, word_times(text, directory / wav), min(duration, total - out))
     burn = os.environ.get("WEB_DEMO_CAPTIONS", "shorts") != "off" and bool(steps)
+    overlay = (ass_events(steps) if burn else []) + badge_events(spans, final)
     transcript = directory / ("transcript.srt" if burn else "demo.srt")
     for stale in ("transcript.srt", "demo.srt"):
         (directory / stale).unlink(missing_ok=True)
     write_srt(transcript, cues)
-    if burn:
-        captions = ass_events(steps)
-        (directory / "captions.ass").write_text(ASS_HEADER + "\n".join(captions) + "\n", encoding="utf-8")
+    if overlay:
+        (directory / "captions.ass").write_text(ASS_HEADER + "\n".join(overlay) + "\n", encoding="utf-8")
 
     width, height = 1920, 1080
     video = (f"[0:v]fps={FPS},scale={width}:{height}:force_original_aspect_ratio=decrease,"
-             f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=white,{'ass=captions.ass,' if burn else ''}format=yuv420p[v]")
+             f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=white,{'ass=captions.ass,' if overlay else ''}format=yuv420p[v]")
     graph = [video]
     if delays:
         for n, delay in enumerate(delays, 1):
@@ -244,7 +318,8 @@ def render(directory):
     # The ass filter reads captions.ass from the working folder: no path to escape in the filter graph.
     subprocess.run(command, check=True, cwd=directory)
     (directory / "captions.ass").unlink(missing_ok=True)
-    print(f"{directory / 'demo.mp4'}\t{total:.1f} s\t{len(cues)} narration lines\t{len(windows)} windows")
+    fast = f"\t{len(spans)} fast-forwards, {at_1x - total:.0f} s saved" if spans else ""
+    print(f"{directory / 'demo.mp4'}\t{total:.1f} s\t{len(cues)} narration lines\t{len(windows)} windows{fast}")
 
 
 def speed(directory, factor):

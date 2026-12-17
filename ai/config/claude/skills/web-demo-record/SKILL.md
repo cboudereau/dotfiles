@@ -6,7 +6,7 @@ allowed-tools: Bash(bash ~/.claude/skills/web-demo-record/web-demo-record.sh *)
 
 # Web demo record
 
-The script records the page on show in the debug Chrome, frame by frame, over the Chrome DevTools Protocol. Each narration line is spoken live by Piper, then mixed into the video at the moment it was spoken. Captions are burned in as short-form videos show them: up to four words at a time, white in a condensed extra-bold font, the spoken word in yellow. `transcript.srt` keeps the full lines; it is not named `demo.srt`, which a player would load and show on top of the captions. `WEB_DEMO_CAPTIONS=off` burns nothing and writes `demo.srt` instead. Only the windows between a `say` and the next `cut` reach the video, so the time you spend thinking between steps is left out.
+The script records the page on show in the debug Chrome, frame by frame, over the Chrome DevTools Protocol. Each narration line is spoken live by Piper, then mixed into the video at the moment it was spoken. Captions are burned in as short-form videos show them: up to four words at a time, white in a condensed extra-bold font, the spoken word in yellow. `transcript.srt` keeps the full lines; it is not named `demo.srt`, which a player would load and show on top of the captions. `WEB_DEMO_CAPTIONS=off` burns nothing and writes `demo.srt` instead. Only the windows between a `say` and the next `cut` reach the video, so the time you spend thinking between steps is left out. Inside a window, a silence of 5 s or more plays fast, at ×4 or faster so it lasts about 2.5 s, with a fast-forward badge in the top-right corner; the narration never plays fast. `WEB_DEMO_FASTFORWARD=off` keeps every silence at normal speed.
 
 ```bash
 d=~/.claude/skills/web-demo-record/web-demo-record.sh
