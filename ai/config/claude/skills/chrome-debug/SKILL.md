@@ -1,6 +1,7 @@
 ---
 name: chrome-debug
 description: Start the Windows Chrome with remote debugging on localhost:9222 from WSL2, for the Playwright MCP server over CDP. Use when the user says "chrome debug" or "debug Chrome", asks to start, open, or restart the debug Chrome, or before a Playwright browser action on WSL2 when localhost:9222 does not answer.
+compatibility: "Linux under WSL2 only, on Windows 11 22H2 or later with networkingMode=mirrored in .wslconfig. It starts the Windows Chrome: not for Linux without WSL, macOS, or native Windows."
 allowed-tools: Bash(bash ~/.claude/skills/chrome-debug/chrome-debug.sh)
 ---
 

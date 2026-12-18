@@ -9,6 +9,18 @@ References:
 This folder mirrors `~/.claude/`. Skills ship as the [ni plugin](https://github.com/itsaspacestation/natural-intelligence), installed from the [itsaspacestation marketplace](https://github.com/itsaspacestation/claude-marketplace) and loaded as `ni:<skill>`.
 
 ## system requirements
+Only Linux is supported: Ubuntu, either on its own or under WSL2. macOS and native Windows are not supported yet.
+
+| Part | Linux | Linux under WSL2 |
+|---|---|---|
+| settings, status line, ni plugin | yes | yes |
+| voice mode and the Piper hook ([tts.sh](hooks/tts.sh)) | yes | yes |
+| Playwright MCP | yes, launches its own Chrome | yes, drives the Windows Chrome |
+| [chrome-debug](skills/chrome-debug/SKILL.md) skill | no | yes |
+| [web-demo-record](skills/web-demo-record/SKILL.md) skill | no | yes |
+
+Each skill states its platform in the `compatibility` field of its `SKILL.md` frontmatter.
+
 Pick your platform, then continue with [install](#install).
 
 ### linux
@@ -54,6 +66,7 @@ ls /mnt/wslg/PulseServer    # exists
 cp ai/config/claude/{settings.json,statusline-command.sh} ~/.claude/
 mkdir -p ~/.claude/hooks && cp ai/config/claude/hooks/tts.sh ~/.claude/hooks/
 mkdir -p ~/.claude/skills && cp -r ai/config/claude/skills/chrome-debug ~/.claude/skills/  # WSL2 only
+cp -r ai/config/claude/skills/web-demo-record ~/.claude/skills/  # WSL2 only
 ```
 
 `settings.json` declares the marketplace and enables `ni@itsaspacestation`. Claude prompts to install it on the next start. To install by hand:
@@ -111,6 +124,8 @@ echo "Hello, the test is ready." | piper -m ~/.local/share/piper/en_GB-alba-medi
 - `UserPromptSubmit`: `tts.sh prompt` cuts this session's speech when you send a new prompt, switches the session's mode, and marks the turn to be narrated.
 - `PreToolUse`: `tts.sh tool` reads, in a narrated turn, the progress line Claude wrote before each tool, as that tool starts.
 
+`tts.sh render "<text>" <file.wav>` writes a line to a WAV file with the same voice, without playing it, for the [web demo recording](#web-demo-recording).
+
 `tts.sh say "<text>"` speaks a line with the same voices outside the hooks, for example a greeting during a recorded demo. A narrated turn tells Claude to speak only through it, never through another engine such as the Windows voice, so every line sounds the same.
 
 Every session starts silent. Speech is per session: other Claude sessions stay silent and never cut it. Type in the session:
@@ -119,7 +134,7 @@ Every session starts silent. Speech is per session: other Claude sessions stay s
 |---|---|
 | any prompt containing `piper`, e.g. `piper, run the demo` | narrates this turn |
 | `piper on` | narrates every turn |
-| `piper demo` | narrates every turn for an audience: Claude introduces the scenario, says why each step matters, and says goodbye at the end, in a slower voice (`CLAUDE_TTS_DEMO_LENGTH_SCALE`, default 1.05) |
+| `piper demo` | narrates every turn for an audience: Claude introduces the scenario, says why each step matters, and says goodbye at the end |
 | `piper off` (or `piper stop`) | silent again, and cuts the speech |
 
 A command can open a longer prompt, e.g. `piper stop, continue`: the mode changes and the rest goes to Claude. A prompt that is only a command is handled by the hook and never reaches Claude, so it costs no tokens. Modes live in `~/.cache/claude-tts`, so they survive WSL and machine restarts: a resumed session (`claude --resume`) keeps its mode, a new one starts silent.
@@ -139,8 +154,7 @@ Settings, as environment variables (in `settings.json` `env` or the shell):
 | `CLAUDE_TTS_LANG` | Forces `fr` or `en` instead of detecting it. |
 | `CLAUDE_TTS_VOICE_EN`, `CLAUDE_TTS_VOICE_FR` | Piper voice (default `en_GB-alba-medium`, `fr_FR-siwis-medium`). |
 | `CLAUDE_TTS_VOICES_DIR` | Voice folder (default `~/.local/share/piper`). |
-| `CLAUDE_TTS_LENGTH_SCALE` | Speech duration, lower is faster (default 0.9). |
-| `CLAUDE_TTS_DEMO_LENGTH_SCALE` | The same in demo mode (default 1.05). |
+| `CLAUDE_TTS_LENGTH_SCALE` | Speech duration, lower is faster (default 1, the voice's own pace). |
 | `CLAUDE_TTS_MAX_CHARS` | Longest text read aloud (default 1000). |
 
 ## browser testing (Playwright MCP)
@@ -177,3 +191,13 @@ Close that Chrome when done: while it runs, any local process can control it thr
 - Keep the Chrome window open, not minimised: a minimised window pauses rendering and blocks clicks.
 - Sign in to the target sites yourself in that Chrome.
 - Snapshots and screenshots go to `.playwright-mcp/` in the working directory: add it to `.gitignore` (global: `~/.config/git/ignore`).
+
+## web demo recording
+The [web-demo-record skill](skills/web-demo-record/SKILL.md) records a narrated video of a demo Claude drives in the debug Chrome (WSL2). Ask Claude to "record the demo", or type `/web-demo-record`.
+
+- [screencast.mjs](skills/web-demo-record/screencast.mjs) records the page on show as frames over CDP, with Node's built-in WebSocket: no package to install. It follows a tab a link opens, and records the page only, never the address bar.
+- Each narration line is spoken live with `tts.sh render` and `ffplay`, and logged with its time.
+- [build.py](skills/web-demo-record/build.py) keeps only the windows from a narration line to the next cut, so Claude's thinking time between steps is left out. It mixes the lines in at their times and renders `demo.mp4` at 1x. Captions are burned in as short-form videos show them: up to four words, white in Ubuntu Sans Condensed ExtraBold, the spoken word in yellow. Piper gives no word timings, so each line is split at its pauses and the words share each part's time by length. `transcript.srt` keeps the full lines, under a name the video player does not load on top of the captions (`WEB_DEMO_CAPTIONS=off`: no burned-in captions, `demo.srt` instead). A silence of 5 s or more inside a window plays at ×4 or faster, up to ×16, so it lasts about 2.5 s, with a fast-forward badge (a dark pill, the sign and the factor) in the top-right corner. Each silence keeps 0.5 s at normal speed on both sides, and the narration never plays fast (`WEB_DEMO_FASTFORWARD=off`: every silence at normal speed).
+- After a preview, `speed <factor>` writes a faster copy, with the subtitles kept in step.
+
+Needs Node.js 22 or later, Python 3, FFmpeg, and [text-to-speech](#text-to-speech). Videos go to `Videos\web-demo` in the Windows home, or `WEB_DEMO_DIR`.
