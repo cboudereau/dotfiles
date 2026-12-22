@@ -1,5 +1,4 @@
 rename-session dev
-send-keys -t 0 'nvim' ENTER
-split-window -v -p 25
-split-window -h 'htop -M -t'
-selectp -t 0
+split-window -v -b -p 75 -c "#{pane_current_path}" 'nvim'
+split-window -h -t 1 'htop -M -t'
+selectp -t 1
