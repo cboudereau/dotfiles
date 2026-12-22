@@ -1,10 +1,11 @@
 rename-session clem
-split-window -v
-split-window -v
-split-window -v
-split-window -v
-split-window -v
-split-window -v
+split-window -v -b
+split-window -v -b
+split-window -v -b
 select-layout tiled
-selectp -t 0
+split-window -v -b
+split-window -v -b
+split-window -v -b
+select-layout tiled
+selectp -t 6
 display "Welcome on board clem!"
